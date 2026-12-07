@@ -1,0 +1,17 @@
+[
+  {
+    "rule_id": "brute-force",
+    "actor": "bob",
+    "source_ip": "198.51.100.23"
+  },
+  {
+    "rule_id": "privileged-after-failures",
+    "actor": "bob",
+    "source_ip": "198.51.100.23"
+  },
+  {
+    "rule_id": "data-read-surge",
+    "actor": "dave",
+    "source_ip": "203.0.113.9"
+  }
+]

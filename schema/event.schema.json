@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/poppy53l/security-triage-agent/schema/event.schema.json",
+  "title": "Security triage event",
+  "description": "One JSON object per line in a triage event stream.",
+  "type": "object",
+  "required": [
+    "event_id",
+    "timestamp",
+    "actor",
+    "action",
+    "outcome",
+    "source_ip"
+  ],
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Stable identifier used for evidence citations."
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "description": "ISO 8601 timestamp with a timezone."
+    },
+    "actor": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Account, service, or identity that performed the action."
+    },
+    "action": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Action name, for example auth:login or s3:GetObject."
+    },
+    "outcome": {
+      "type": "string",
+      "minLength": 1,
+      "description": "success, failure, denied, or error."
+    },
+    "source_ip": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Source address observed for the action."
+    },
+    "resource": {
+      "type": "string",
+      "description": "Optional target resource."
+    },
+    "user_agent": {
+      "type": "string",
+      "description": "Optional client user agent."
+    }
+  },
+  "additionalProperties": true
+}

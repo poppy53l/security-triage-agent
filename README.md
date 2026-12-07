@@ -1,19 +1,22 @@
 # Security Triage Agent
 
 A local, read-only security triage agent. It reads authentication and cloud
-activity logs, produces cited findings, and proposes response actions. Nothing
-executes without explicit approval, and the executor is simulated.
+activity logs, correlates related findings into incidents, cites the events behind
+each claim, and proposes response actions. Nothing executes without explicit
+approval, and the executor is simulated.
 
 The goal is a small, honest incident-triage loop:
 
 ```text
-events -> detections -> investigation -> cited findings -> proposed actions
+events -> detections -> correlation -> investigation -> cited findings
+                                                              |
+                                                     proposed actions
                                                               |
                                                      explicit approval
                                                               |
                                                      simulated execution
                                                               |
-                                                          audit log
+                                                    hash-chained audit
 ```
 
 This is not a SIEM and not an autonomous responder. It is a compact reference
@@ -22,51 +25,68 @@ human decides what runs.**
 
 ## Why this exists
 
-Most log tools give you alerts. The hard part is the step after that: collect the
-evidence, keep the timeline straight, and propose a proportionate response
+Most log tools give you alerts. The hard part is the step after that: group the
+related activity, keep the timeline straight, and propose a proportionate response
 without hiding the reasoning.
 
 This project makes that step explicit and auditable:
 
 - every finding cites event ids;
-- every proposed action names its target, reason, risk, and incident;
+- findings for the same actor and source address merge into one incident;
+- every proposed action names its target, reason, risk, blast radius, and incident;
+- critical-risk actions are protected from blanket approval;
 - unapproved actions stay pending;
-- every approval decision and execution is written to a JSONL audit log;
-- the executor cannot touch a real system; it only records simulated actions.
+- every decision and simulated execution is written to a hash-chained JSONL audit
+  log that can be verified offline;
+- reports are available as text, markdown, JSON, and a self-contained HTML file.
 
 ## What it detects
 
 | Rule | Severity | Logic |
 |---|---|---|
-| `brute-force` | high | five or more failed logins from one source within ten minutes |
+| `brute-force` | high | five or more failed logins for one account from one source within ten minutes |
 | `privileged-after-failures` | critical | a successful privileged action after three or more recent failures |
 | `data-read-surge` | high | ten or more successful reads by one actor within five minutes |
+| `password-spray` | high | failed logins for five or more distinct accounts from one source within ten minutes |
+| `new-admin-source` | high | a privileged action from an address not previously used for a successful login |
 
-The sample corpus contains three incidents: a brute-force attempt, a privileged
-action after that attempt, and a burst of data reads. It also contains benign
-noise that should not fire.
+The sample corpus contains five findings that correlate into four incidents:
+
+1. bob: brute-force followed by privilege use (one critical incident);
+2. dave: burst of customer-data reads;
+3. mallory-style password spray across five accounts from one address;
+4. frank: privileged action from a new source address.
+
+It also contains benign noise that should not fire.
 
 ## Example
 
 ```text
 $ triage-agent run data/sample_events.jsonl
-triage run: 2026-12-07T11:30:03+00:00
-events: 31
-incidents: 3
-actions: 6 proposed, 0 executed (simulated)
+triage run: 2026-12-07T11:44:51+00:00
+run id: RUN-20261207T114451Z-9d797e
+events: 38
+incidents: 4
+findings: 5
+actions: 10 proposed, 0 executed (simulated)
 
 INC-001 [CRITICAL] Possible account compromise leading to privilege use
-  rule: privileged-after-failures
+  rules: brute-force, privileged-after-failures
   actor: bob  source: 198.51.100.23
-  bob performed iam:CreateAccessKey from 198.51.100.23 after 6 failed logins.
-  evidence: evt-0010, evt-0011, evt-0012, evt-0013, evt-0014, evt-0015, evt-0017
+  window: 2026-12-01T02:10:00+00:00 -> 2026-12-01T02:15:00+00:00
+  - [CRITICAL] privileged-after-failures: bob performed iam:CreateAccessKey from 198.51.100.23 after 6 failed logins.
+  - [HIGH] brute-force: 6 failed logins for bob from 198.51.100.23 in 3 minute(s).
+  evidence: evt-0010, evt-0011, evt-0012, evt-0013, evt-0014, evt-0015, evt-0016, evt-0017
   actions:
-    ACT-001 disable_account        bob                risk=critical status=pending
-    ACT-002 revoke_sessions        bob                risk=high     status=pending
+    ACT-001 disable_account        bob                  risk=critical status=proposed
+      blast radius: One account and its active sessions: bob
+    ACT-002 revoke_sessions        bob                  risk=high     status=proposed
+      blast radius: Active sessions for bob
+    ACT-003 block_ip               198.51.100.23        risk=high     status=proposed
+      blast radius: All traffic from 198.51.100.23
+    ACT-004 force_password_reset   bob                  risk=medium   status=proposed
+      blast radius: One account sign-in: bob
 ```
-
-With `--approve-all`, the statuses become `executed-simulated` and the audit log
-records the decision. The action is still only simulated.
 
 ## Quick start
 
@@ -82,6 +102,7 @@ pip install -e ".[dev]"
 triage-agent rules
 triage-agent run data/sample_events.jsonl
 triage-agent run data/sample_events.jsonl --format markdown
+triage-agent run data/sample_events.jsonl --format html --output report.html
 triage-agent run data/sample_events.jsonl --approve-all
 ```
 
@@ -92,21 +113,29 @@ triage-agent eval data/sample_events.jsonl data/expected_findings.json
 ```
 
 ```text
-expected: 3
-detected: 3
-true positives: 3
+expected: 5
+detected: 5
+true positives: 5
 false positives: 0
 false negatives: 0
 precision: 1.00
 recall: 1.00
+per-rule:
+  rule                         detected expected  tp  fp  fn
+  brute-force                         1        1   1   0   0
+  data-read-surge                     1        1   1   0   0
+  new-admin-source                    1        1   1   0   0
+  password-spray                      1        1   1   0   0
+  privileged-after-failures           1        1   1   0   0
 ```
 
 ## Approval model
 
 The agent has two separate capabilities:
 
-1. **Read** — it can query the event store and build a timeline.
-2. **Propose** — it can create actions with a target, reason, risk, and evidence.
+1. **Read** - it can query the event store and build a timeline.
+2. **Propose** - it can create actions with a target, reason, risk, blast radius,
+   and evidence.
 
 It cannot execute. Execution is a separate step:
 
@@ -114,21 +143,76 @@ It cannot execute. Execution is a separate step:
 # keep everything pending
 triage-agent run data/sample_events.jsonl
 
-# approve selected actions
+# approve selected actions, including a protected critical one
 triage-agent run data/sample_events.jsonl --approve ACT-001,ACT-003
 
-# approve everything
+# approve every non-critical action
 triage-agent run data/sample_events.jsonl --approve-all
+
+# also approve critical-risk actions
+triage-agent run data/sample_events.jsonl --approve-all --approve-all-critical
 ```
 
+`--approve-all` deliberately leaves `critical` actions pending. They require an
+explicit action id or `--approve-all-critical`. The audit log records the
+`protected-critical` decision instead of silently approving them.
+
 Approved actions go through `ActionExecutor`, which is deliberately simulated. It
-returns a message like `simulated block_ip on 198.51.100.23` and never calls a
-real API. The audit log records both the approval decision and the simulated
-execution.
+returns a message like `simulated block_ip on 198.51.100.23` and never calls a real
+API. The audit log records both the approval decision and the simulated execution.
+
+## Tamper-evident audit
+
+Each audit entry contains `prev_hash` and `hash`. The first entry starts from a
+fixed genesis hash; every later entry commits to the previous one. Verify a run
+offline:
+
+```bash
+triage-agent run data/sample_events.jsonl --audit-out audit/run.jsonl
+triage-agent audit verify audit/run.jsonl
+```
+
+```text
+audit ok: 21 entries
+head: 3f4c9a...
+```
+
+Editing a payload, reordering entries, or breaking the chain is detected. Truncating
+the final entries is not detectable without an external copy of the head hash;
+that is documented as a limitation, not hidden.
+
+## Configuration
+
+Copy `triage.example.toml` to `triage.toml`, edit it, and pass it with `--config`:
+
+```toml
+[correlation]
+window_minutes = 120
+
+[rules.brute-force]
+enabled = true
+threshold = 5
+minutes = 10
+
+[rules.data-read-surge]
+enabled = true
+threshold = 10
+minutes = 5
+
+[[suppressions]]
+rule_id = "data-read-surge"
+actor = "backup-service"
+reason = "Scheduled nightly export"
+```
+
+Configuration is validated. Unknown rules, unknown rule parameters, unknown
+suppression rules, invalid TOML, and non-positive windows produce an explicit error
+instead of being ignored.
 
 ## Event format
 
-One JSON object per line:
+One JSON object per line. A JSON Schema is included at
+[`schema/event.schema.json`](schema/event.schema.json).
 
 ```json
 {
@@ -144,13 +228,17 @@ One JSON object per line:
 ```
 
 Required fields: `event_id`, `timestamp`, `actor`, `action`, `outcome`,
-`source_ip`. `resource` and `user_agent` are optional.
+`source_ip`. `resource` and `user_agent` are optional. Timestamps must be ISO 8601
+with a timezone.
 
 ## Output formats
 
-- `text` — terminal triage summary (default)
-- `markdown` — incident report with evidence and action tables
-- `json` — machine-readable run, incidents, timelines, and actions
+- `text` - terminal triage summary (default)
+- `markdown` - incident report with findings, evidence, and action tables
+- `json` - machine-readable run, incidents, timelines, and actions
+- `html` - self-contained report with inline CSS, no external assets
+
+Use `--output PATH` with any format to write a file instead of stdout.
 
 ## Project layout
 
@@ -161,15 +249,19 @@ security-triage-agent/
 │   └── sample_events.jsonl
 ├── docs/
 │   └── design.md
+├── schema/
+│   └── event.schema.json
 ├── src/security_triage_agent/
-│   ├── agent.py       read-only investigation and response planning
+│   ├── agent.py       correlation, investigation, response planning
 │   ├── cli.py         command-line interface
+│   ├── config.py      TOML configuration and suppressions
 │   ├── models.py      events, findings, actions, incidents, audit entries
-│   ├── policy.py      approvals, simulated executor, audit log
-│   ├── report.py      text, markdown, and JSON rendering
-│   ├── rules.py       detection rules
+│   ├── policy.py      approvals, critical guard, simulated executor, audit chain
+│   ├── report.py      text, markdown, JSON, and HTML rendering
+│   ├── rules.py       detection rules and config validation
 │   └── store.py       JSONL event loading and search
-└── tests/
+├── tests/
+└── triage.example.toml
 ```
 
 ## Design boundaries
@@ -178,36 +270,29 @@ security-triage-agent/
   `EventStore`. It has no executor reference.
 - **Approval is explicit.** `ActionExecutor` refuses any action not marked
   `approved`.
+- **Critical actions are protected.** A blanket approval does not touch them.
 - **Execution is simulated.** There is no cloud SDK, shell, or network client.
-- **Audit is separate from stdout.** Reports go to stdout; decisions go to a JSONL
-  audit file.
-- **Planner is an interface.** `RuleBasedPlanner` is the baseline. A model-backed
-  planner can implement the same protocol without touching approval, execution, or
+- **Audit is separate from stdout.** Reports go to stdout or a file; decisions go to
+  a hash-chained JSONL audit file.
+- **Planner is an interface.** `RuleBasedPlanner` is the baseline. Another planner
+  can implement the same protocol without touching approval, execution, or
   reporting.
+- **Logs are data, not instructions.** Detection and reporting never interpret log
+  text as a command.
 
 ## Limitations
 
-- Detections are simple thresholds over a single event stream. There is no
-  correlation across sources, no baselining, and no entity graph.
+- Detections are thresholds over a single event stream. There is no baseline
+  learning, entity graph, or cross-source correlation beyond actor and source IP.
+- Correlation merges only on actor plus source address within a time window. It does
+  not infer shared infrastructure or lateral movement.
 - The sample data is synthetic and small. Precision and recall on it say nothing
   about production performance.
 - The executor is simulated. There are no integrations with cloud, identity, or
   network controls.
-- The audit log is local JSONL. It is not tamper-evident and has no retention
-  policy.
-- The agent does not learn. Every run applies the same rules.
+- The audit chain detects edits, insertions, and reordering. It does not detect
+  truncation of the final entries without an external head hash.
 - Timestamps are assumed to be ISO 8601 and timezone-aware.
-
-## Roadmap
-
-- More rules: impossible travel, new administrative source, access-key creation
-  followed by reads, and denial bursts.
-- Better correlation: actor and source-IP graphs, rule suppression, and incident
-  merging.
-- A model-backed planner behind the existing `Planner` protocol.
-- Action previews with expected blast radius.
-- A tamper-evident audit format and a report viewer.
-- A larger labelled corpus with per-rule precision and recall.
 
 ## Development
 
@@ -216,7 +301,12 @@ ruff check .
 ruff format --check .
 pytest --cov=security_triage_agent --cov-branch
 triage-agent eval data/sample_events.jsonl data/expected_findings.json
+triage-agent run data/sample_events.jsonl --format html --output report.html
+triage-agent audit verify audit/triage.jsonl
 ```
+
+Quality baseline for v0.2.0: 126 tests, 97% branch coverage, CI on Python 3.11 and
+3.12.
 
 ## License
 

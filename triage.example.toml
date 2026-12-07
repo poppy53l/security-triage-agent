@@ -1,0 +1,40 @@
+# Example triage configuration.
+#
+# Copy this file to triage.toml and pass it with --config.
+# Every rule parameter is optional; omitted values use the built-in defaults.
+
+[correlation]
+# Findings for the same actor and source address are merged into one incident
+# when they fall within this window.
+window_minutes = 120
+
+[rules.brute-force]
+enabled = true
+threshold = 5
+minutes = 10
+
+[rules.privileged-after-failures]
+enabled = true
+threshold = 3
+minutes = 30
+
+[rules.data-read-surge]
+enabled = true
+threshold = 10
+minutes = 5
+
+[rules.password-spray]
+enabled = true
+threshold = 5
+minutes = 10
+
+[rules.new-admin-source]
+enabled = true
+
+# Suppressions remove matching findings after detection. Use them for known
+# benign automation, and always include a reason.
+#
+# [[suppressions]]
+# rule_id = "data-read-surge"
+# actor = "backup-service"
+# reason = "Scheduled nightly export"

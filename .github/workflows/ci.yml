@@ -28,4 +28,12 @@ jobs:
       - name: Test
         run: pytest --cov=security_triage_agent --cov-branch --cov-report=term-missing
       - name: Run on sample data
-        run: triage-agent run data/sample_events.jsonl --format json --audit-out /tmp/audit.jsonl > /tmp/report.json
+        run: |
+          triage-agent run data/sample_events.jsonl --format json --audit-out /tmp/audit.jsonl > /tmp/report.json
+          triage-agent run data/sample_events.jsonl --format html --output /tmp/report.html --audit-out /tmp/audit-html.jsonl
+      - name: Evaluate detections
+        run: triage-agent eval data/sample_events.jsonl data/expected_findings.json
+      - name: Verify audit chain
+        run: |
+          triage-agent audit verify /tmp/audit.jsonl
+          triage-agent audit verify /tmp/audit-html.jsonl

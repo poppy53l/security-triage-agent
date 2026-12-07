@@ -29,3 +29,10 @@
 {"event_id":"evt-0041","timestamp":"2026-12-01T03:03:30+00:00","actor":"dave","action":"s3:GetObject","outcome":"success","source_ip":"203.0.113.9","resource":"s3://customers/0011.csv"}
 {"event_id":"evt-0042","timestamp":"2026-12-01T03:03:45+00:00","actor":"dave","action":"s3:GetObject","outcome":"success","source_ip":"203.0.113.9","resource":"s3://customers/0012.csv"}
 {"event_id":"evt-0043","timestamp":"2026-12-01T03:05:00+00:00","actor":"dave","action":"auth:logout","outcome":"success","source_ip":"203.0.113.9"}
+{"event_id":"evt-0050","timestamp":"2026-12-01T04:00:00+00:00","actor":"amelia","action":"auth:login","outcome":"failure","source_ip":"198.51.100.77"}
+{"event_id":"evt-0051","timestamp":"2026-12-01T04:00:30+00:00","actor":"bruno","action":"auth:login","outcome":"failure","source_ip":"198.51.100.77"}
+{"event_id":"evt-0052","timestamp":"2026-12-01T04:01:00+00:00","actor":"chen","action":"auth:login","outcome":"failure","source_ip":"198.51.100.77"}
+{"event_id":"evt-0053","timestamp":"2026-12-01T04:01:30+00:00","actor":"dalia","action":"auth:login","outcome":"failure","source_ip":"198.51.100.77"}
+{"event_id":"evt-0054","timestamp":"2026-12-01T04:02:00+00:00","actor":"elif","action":"auth:login","outcome":"failure","source_ip":"198.51.100.77"}
+{"event_id":"evt-0060","timestamp":"2026-12-01T05:00:00+00:00","actor":"frank","action":"auth:login","outcome":"success","source_ip":"10.0.0.12","resource":"console"}
+{"event_id":"evt-0061","timestamp":"2026-12-01T05:10:00+00:00","actor":"frank","action":"iam:CreateUser","outcome":"success","source_ip":"203.0.113.66","resource":"user/frank"}

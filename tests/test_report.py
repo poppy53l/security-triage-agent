@@ -1,0 +1,101 @@
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+
+from security_triage_agent.agent import TriageAgent
+from security_triage_agent.models import TriageRun
+from security_triage_agent.report import (
+    render_html,
+    render_json,
+    render_markdown,
+    render_text,
+)
+from security_triage_agent.store import EventStore
+
+ROOT = Path(__file__).resolve().parents[1]
+SAMPLE = ROOT / "data" / "sample_events.jsonl"
+
+
+def run() -> TriageRun:
+    return TriageAgent(EventStore.from_jsonl([SAMPLE])).run()
+
+
+def empty_run() -> TriageRun:
+    return TriageRun(
+        run_id="RUN-TEST",
+        started_at=datetime.now(UTC),
+        event_count=0,
+        incidents=[],
+    )
+
+
+def test_render_text_has_correlated_incidents() -> None:
+    output = render_text(run())
+    assert "run id: RUN-" in output
+    assert "events: 38" in output
+    assert "incidents: 4" in output
+    assert "findings: 5" in output
+    assert "actions: 10 proposed, 0 executed (simulated)" in output
+    assert "INC-001 [CRITICAL] Possible account compromise leading to privilege use" in output
+    assert "rules: brute-force, privileged-after-failures" in output
+    assert "blast radius:" in output
+    assert "status=proposed" in output
+
+
+def test_render_text_empty_run() -> None:
+    output = render_text(empty_run())
+    assert "incidents: 0" in output
+    assert "no findings" in output
+
+
+def test_render_markdown_has_tables() -> None:
+    output = render_markdown(run())
+    assert output.startswith("# Security triage report")
+    assert "| Incident | Severity | Rules | Actor | Source | Actions |" in output
+    assert "### Findings" in output
+    assert "### Evidence" in output
+    assert "### Proposed actions" in output
+    assert "`evt-0010`*" in output
+    assert "Blast radius" in output
+
+
+def test_render_markdown_empty_run() -> None:
+    assert "No findings." in render_markdown(empty_run())
+
+
+def test_render_json_round_trips() -> None:
+    payload = json.loads(render_json(run()))
+    assert payload["event_count"] == 38
+    assert len(payload["incidents"]) == 4
+    assert sum(len(incident["findings"]) for incident in payload["incidents"]) == 5
+    assert sum(len(incident["actions"]) for incident in payload["incidents"]) == 10
+    assert payload["incidents"][0]["findings"][0]["rule_id"] == "privileged-after-failures"
+    assert payload["incidents"][0]["actions"][0]["blast_radius"]
+
+
+def test_render_html_is_self_contained() -> None:
+    output = render_html(run())
+    assert output.startswith("<!doctype html>")
+    assert "<title>Security triage report - RUN-" in output
+    assert "<style>" in output
+    assert "INC-001" in output
+    assert "Password spray across multiple accounts" in output
+    assert "Blast radius" in output
+    assert "Execution is simulated" in output
+    assert "<script" not in output
+
+
+def test_render_html_escapes_untrusted_text() -> None:
+    triage_run = run()
+    triage_run.incidents[0].findings[0].title = "<script>alert(1)</script>"
+    output = render_html(triage_run)
+    assert "<script>alert(1)</script>" not in output
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in output
+
+
+def test_render_html_empty_run() -> None:
+    output = render_html(empty_run())
+    assert "No findings" in output
+    assert "Execution is simulated" in output

@@ -122,6 +122,7 @@ class Action:
     target: str
     reason: str
     risk: str
+    blast_radius: str
     evidence: list[str]
     incident: str
     requires_approval: bool = True
@@ -135,6 +136,7 @@ class Action:
             "target": self.target,
             "reason": self.reason,
             "risk": self.risk,
+            "blast_radius": self.blast_radius,
             "evidence": self.evidence,
             "incident": self.incident,
             "requires_approval": self.requires_approval,
@@ -146,14 +148,64 @@ class Action:
 @dataclass(slots=True)
 class Incident:
     incident_id: str
-    finding: Finding
+    findings: list[Finding]
     timeline: list[Event]
     actions: list[Action] = field(default_factory=list)
+
+    @property
+    def primary(self) -> Finding:
+        return max(self.findings, key=lambda finding: finding.severity_rank)
+
+    @property
+    def severity(self) -> str:
+        return self.primary.severity
+
+    @property
+    def severity_rank(self) -> int:
+        return self.primary.severity_rank
+
+    @property
+    def title(self) -> str:
+        return self.primary.title
+
+    @property
+    def actor(self) -> str:
+        return self.primary.actor
+
+    @property
+    def source_ip(self) -> str:
+        return self.primary.source_ip
+
+    @property
+    def rule_ids(self) -> list[str]:
+        return sorted({finding.rule_id for finding in self.findings})
+
+    @property
+    def first_seen(self) -> datetime:
+        return min(finding.first_seen for finding in self.findings)
+
+    @property
+    def last_seen(self) -> datetime:
+        return max(finding.last_seen for finding in self.findings)
+
+    @property
+    def evidence(self) -> list[str]:
+        values: set[str] = set()
+        for finding in self.findings:
+            values.update(finding.evidence)
+        return sorted(values)
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "incident_id": self.incident_id,
-            "finding": self.finding.to_dict(),
+            "severity": self.severity,
+            "title": self.title,
+            "actor": self.actor,
+            "source_ip": self.source_ip,
+            "rule_ids": self.rule_ids,
+            "first_seen": self.first_seen.isoformat(),
+            "last_seen": self.last_seen.isoformat(),
+            "findings": [finding.to_dict() for finding in self.findings],
             "timeline": [event.to_dict() for event in self.timeline],
             "actions": [action.to_dict() for action in self.actions],
         }
@@ -164,24 +216,29 @@ class AuditEntry:
     timestamp: datetime
     kind: str
     payload: dict[str, Any]
+    prev_hash: str = ""
+    hash: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "timestamp": self.timestamp.isoformat(),
             "kind": self.kind,
             "payload": self.payload,
+            "prev_hash": self.prev_hash,
+            "hash": self.hash,
         }
 
 
 @dataclass(slots=True)
 class TriageRun:
+    run_id: str
     started_at: datetime
     event_count: int
     incidents: list[Incident]
 
     @property
     def findings(self) -> list[Finding]:
-        return [incident.finding for incident in self.incidents]
+        return [finding for incident in self.incidents for finding in incident.findings]
 
     @property
     def actions(self) -> list[Action]:
@@ -189,6 +246,7 @@ class TriageRun:
 
     def to_dict(self) -> dict[str, Any]:
         return {
+            "run_id": self.run_id,
             "started_at": self.started_at.isoformat(),
             "event_count": self.event_count,
             "incidents": [incident.to_dict() for incident in self.incidents],

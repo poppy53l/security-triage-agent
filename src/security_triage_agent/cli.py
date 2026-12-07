@@ -7,9 +7,15 @@ from pathlib import Path
 
 from security_triage_agent import __version__
 from security_triage_agent.agent import TriageAgent
-from security_triage_agent.policy import AuditLog, apply_approvals
-from security_triage_agent.report import render_json, render_markdown, render_text
-from security_triage_agent.rules import default_rules, detect
+from security_triage_agent.config import ConfigError, load_config
+from security_triage_agent.policy import AuditLog, apply_approvals, verify_audit
+from security_triage_agent.report import (
+    render_html,
+    render_json,
+    render_markdown,
+    render_text,
+)
+from security_triage_agent.rules import default_rules, detect, effective_params, validate_config
 from security_triage_agent.store import EventStore, EventStoreError
 
 
@@ -25,14 +31,29 @@ def build_parser() -> argparse.ArgumentParser:
     run_cmd.add_argument("events", nargs="+", help="One or more JSONL event files")
     run_cmd.add_argument(
         "--format",
-        choices=["text", "markdown", "json"],
+        choices=["text", "markdown", "json", "html"],
         default="text",
         help="Output format (default: text)",
     )
     run_cmd.add_argument(
+        "--output",
+        default=None,
+        help="Write the report to this path instead of stdout",
+    )
+    run_cmd.add_argument(
+        "--config",
+        default=None,
+        help="TOML configuration file for correlation, rules, and suppressions",
+    )
+    run_cmd.add_argument(
         "--approve-all",
         action="store_true",
-        help="Approve every proposed action (execution is simulated)",
+        help="Approve every non-critical action (execution is simulated)",
+    )
+    run_cmd.add_argument(
+        "--approve-all-critical",
+        action="store_true",
+        help="Also approve critical-risk actions (execution is simulated)",
     )
     run_cmd.add_argument(
         "--approve",
@@ -48,10 +69,17 @@ def build_parser() -> argparse.ArgumentParser:
 
     rules_cmd = sub.add_parser("rules", help="List detection rules")
     rules_cmd.add_argument("--format", choices=["text", "json"], default="text")
+    rules_cmd.add_argument("--config", default=None, help="TOML configuration file")
 
     eval_cmd = sub.add_parser("eval", help="Compare detected findings with an expected file")
     eval_cmd.add_argument("events", help="JSONL event file")
     eval_cmd.add_argument("expected", help="JSON file with expected findings")
+    eval_cmd.add_argument("--config", default=None, help="TOML configuration file")
+
+    audit_cmd = sub.add_parser("audit", help="Inspect audit logs")
+    audit_sub = audit_cmd.add_subparsers(dest="audit_command", required=True)
+    verify_cmd = audit_sub.add_parser("verify", help="Verify an audit hash chain")
+    verify_cmd.add_argument("path", help="Audit JSONL path")
 
     return parser
 
@@ -66,7 +94,9 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_rules(args)
         if args.command == "eval":
             return _cmd_eval(args)
-    except EventStoreError as exc:
+        if args.command == "audit":
+            return _cmd_audit(args)
+    except (EventStoreError, ConfigError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     except FileNotFoundError as exc:
@@ -76,69 +106,120 @@ def main(argv: list[str] | None = None) -> int:
     return 2
 
 
+def _render(run, output_format: str) -> str:
+    if output_format == "json":
+        return render_json(run)
+    if output_format == "markdown":
+        return render_markdown(run)
+    if output_format == "html":
+        return render_html(run)
+    return render_text(run)
+
+
 def _cmd_run(args: argparse.Namespace) -> int:
+    config = load_config(args.config)
+    validate_config(config)
     store = EventStore.from_jsonl(args.events)
+    run = TriageAgent(store, config=config).run()
+
     audit = AuditLog(path=None if args.no_audit else Path(args.audit_out))
     audit.record(
         "run_started",
-        {"event_count": len(store.all()), "event_files": [str(path) for path in args.events]},
+        {
+            "run_id": run.run_id,
+            "event_count": len(store.all()),
+            "event_files": [str(path) for path in args.events],
+            "config": config.to_dict(),
+        },
     )
-
-    run = TriageAgent(store).run()
     for incident in run.incidents:
-        audit.record("finding", incident.finding.to_dict())
+        audit.record(
+            "incident",
+            {
+                "incident_id": incident.incident_id,
+                "severity": incident.severity,
+                "title": incident.title,
+                "actor": incident.actor,
+                "source_ip": incident.source_ip,
+                "rule_ids": incident.rule_ids,
+                "finding_count": len(incident.findings),
+                "action_count": len(incident.actions),
+            },
+        )
+        for finding in incident.findings:
+            audit.record("finding", finding.to_dict())
 
     approve_ids = {value.strip() for value in args.approve.split(",") if value.strip()}
     results = apply_approvals(
         run,
         approve_all=args.approve_all,
+        approve_all_critical=args.approve_all_critical,
         approve_ids=approve_ids,
         audit=audit,
     )
     audit.record(
         "run_completed",
         {
+            "run_id": run.run_id,
             "incidents": len(run.incidents),
+            "findings": len(run.findings),
             "actions": len(run.actions),
             "executed": len(results),
             "simulated": True,
+            "audit_head": audit.head,
         },
     )
     audit_path = audit.write()
 
-    if args.format == "json":
-        print(render_json(run))
-    elif args.format == "markdown":
-        print(render_markdown(run))
+    report = _render(run, args.format)
+    if args.output:
+        output_path = Path(args.output)
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_text(report + "\n", encoding="utf-8")
+        print(f"report: {output_path}", file=sys.stderr)
     else:
-        print(render_text(run))
+        print(report)
 
     if audit_path is not None:
-        print(f"\naudit: {audit_path}", file=sys.stderr)
+        print(f"audit: {audit_path}", file=sys.stderr)
     return 0
 
 
 def _cmd_rules(args: argparse.Namespace) -> int:
-    rules = [
-        {
-            "rule_id": rule.rule_id,
-            "name": rule.name,
-            "severity": rule.severity,
-            "description": rule.description,
-        }
-        for rule in default_rules()
-    ]
+    config = load_config(args.config)
+    rules = default_rules()
+    validate_config(config, rules)
+    payload = []
+    for rule in rules:
+        settings = config.settings_for(rule.rule_id)
+        payload.append(
+            {
+                "rule_id": rule.rule_id,
+                "name": rule.name,
+                "severity": rule.severity,
+                "description": rule.description,
+                "enabled": settings.enabled,
+                "params": effective_params(rule, config),
+            }
+        )
     if args.format == "json":
-        print(json.dumps(rules, indent=2, ensure_ascii=False))
-    else:
-        for rule in rules:
-            print(f"{rule['rule_id']:<28} {rule['severity']:<9} {rule['description']}")
+        print(json.dumps(payload, indent=2, ensure_ascii=False))
+        return 0
+    for rule in payload:
+        state = "enabled " if rule["enabled"] else "disabled"
+        params = " ".join(f"{key}={value}" for key, value in sorted(rule["params"].items()))
+        print(
+            f"{rule['rule_id']:<28} {rule['severity']:<9} {state}  {rule['description']} ({params})"
+        )
     return 0
 
 
 def _cmd_eval(args: argparse.Namespace) -> int:
+    config = load_config(args.config)
+    validate_config(config)
     store = EventStore.from_jsonl([args.events])
-    actual = {(finding.rule_id, finding.actor, finding.source_ip) for finding in detect(store)}
+    actual_list = detect(store, config=config)
+    actual = {(finding.rule_id, finding.actor, finding.source_ip) for finding in actual_list}
     expected_payload = json.loads(Path(args.expected).read_text(encoding="utf-8"))
     if not isinstance(expected_payload, list):
         print("error: expected file must contain a JSON list", file=sys.stderr)
@@ -161,8 +242,39 @@ def _cmd_eval(args: argparse.Namespace) -> int:
     print(f"false negatives: {len(false_negative)}")
     print(f"precision: {precision:.2f}")
     print(f"recall: {recall:.2f}")
+
+    rule_ids = sorted({item[0] for item in actual} | {item[0] for item in expected})
+    print("per-rule:")
+    print(f"  {'rule':<28} {'detected':>8} {'expected':>8} {'tp':>3} {'fp':>3} {'fn':>3}")
+    for rule_id in rule_ids:
+        rule_actual = {item for item in actual if item[0] == rule_id}
+        rule_expected = {item for item in expected if item[0] == rule_id}
+        rule_tp = rule_actual & rule_expected
+        rule_fp = rule_actual - rule_expected
+        rule_fn = rule_expected - rule_actual
+        print(
+            f"  {rule_id:<28} {len(rule_actual):>8} {len(rule_expected):>8} "
+            f"{len(rule_tp):>3} {len(rule_fp):>3} {len(rule_fn):>3}"
+        )
+
     for item in sorted(false_positive):
         print(f"  false positive: {item}")
     for item in sorted(false_negative):
         print(f"  false negative: {item}")
     return 0 if not false_positive and not false_negative else 1
+
+
+def _cmd_audit(args: argparse.Namespace) -> int:
+    if args.audit_command != "verify":
+        return 2
+    try:
+        verification = verify_audit(args.path)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    if verification.ok:
+        print(f"audit ok: {verification.entries} entries")
+        print(f"head: {verification.head}")
+        return 0
+    print(f"audit invalid: {verification.error}", file=sys.stderr)
+    return 1

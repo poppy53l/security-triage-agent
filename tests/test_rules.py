@@ -2,17 +2,25 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
+from security_triage_agent.config import Config, ConfigError, RuleSettings, Suppression
 from security_triage_agent.rules import (
     default_rules,
     detect,
     detect_brute_force,
     detect_data_read_surge,
+    detect_new_admin_source,
+    detect_password_spray,
     detect_privileged_after_failures,
+    effective_params,
+    validate_config,
 )
 from security_triage_agent.store import EventStore
 
 ROOT = Path(__file__).resolve().parents[1]
 SAMPLE = ROOT / "data" / "sample_events.jsonl"
+EXAMPLE_CONFIG = ROOT / "triage.example.toml"
 
 
 def store() -> EventStore:
@@ -54,6 +62,10 @@ def test_privileged_after_failures_ignores_normal_admin() -> None:
     assert all(finding.actor != "carol" for finding in findings)
 
 
+def test_privileged_after_failures_threshold_is_configurable() -> None:
+    assert detect_privileged_after_failures(store(), threshold=7) == []
+
+
 def test_data_read_surge_detects_dave() -> None:
     findings = detect_data_read_surge(store())
     assert len(findings) == 1
@@ -67,14 +79,50 @@ def test_data_read_surge_threshold_is_configurable() -> None:
     assert detect_data_read_surge(store(), threshold=20) == []
 
 
+def test_password_spray_detects_many_accounts() -> None:
+    findings = detect_password_spray(store())
+    assert len(findings) == 1
+    finding = findings[0]
+    assert finding.rule_id == "password-spray"
+    assert finding.actor == "multiple"
+    assert finding.source_ip == "198.51.100.77"
+    assert len(finding.evidence) == 5
+
+
+def test_password_spray_threshold_is_configurable() -> None:
+    assert detect_password_spray(store(), threshold=6) == []
+
+
+def test_new_admin_source_detects_frank() -> None:
+    findings = detect_new_admin_source(store())
+    assert len(findings) == 1
+    finding = findings[0]
+    assert finding.actor == "frank"
+    assert finding.source_ip == "203.0.113.66"
+    assert finding.evidence == ["evt-0060", "evt-0061"]
+
+
+def test_new_admin_source_ignores_known_addresses() -> None:
+    findings = detect_new_admin_source(store())
+    assert {finding.actor for finding in findings} == {"frank"}
+
+
 def test_detect_returns_sorted_findings() -> None:
     findings = detect(store())
-    assert len(findings) == 3
-    assert [finding.severity for finding in findings] == ["critical", "high", "high"]
+    assert len(findings) == 5
+    assert [finding.severity for finding in findings] == [
+        "critical",
+        "high",
+        "high",
+        "high",
+        "high",
+    ]
     assert [finding.rule_id for finding in findings] == [
         "privileged-after-failures",
         "brute-force",
         "data-read-surge",
+        "password-spray",
+        "new-admin-source",
     ]
 
 
@@ -84,5 +132,63 @@ def test_default_rules_are_declared() -> None:
         "brute-force",
         "privileged-after-failures",
         "data-read-surge",
+        "password-spray",
+        "new-admin-source",
     }
     assert all(rule.description for rule in rules)
+
+
+def test_config_can_disable_a_rule() -> None:
+    config = Config(rules={"data-read-surge": RuleSettings(enabled=False)})
+    findings = detect(store(), config=config)
+    assert len(findings) == 4
+    assert all(finding.rule_id != "data-read-surge" for finding in findings)
+
+
+def test_config_can_change_rule_parameters() -> None:
+    config = Config(rules={"brute-force": RuleSettings(params={"threshold": 7})})
+    findings = detect(store(), config=config)
+    assert len(findings) == 4
+    assert all(finding.rule_id != "brute-force" for finding in findings)
+
+
+def test_config_can_suppress_a_finding() -> None:
+    config = Config(suppressions=[Suppression(rule_id="data-read-surge", actor="dave")])
+    findings = detect(store(), config=config)
+    assert len(findings) == 4
+    assert all(finding.rule_id != "data-read-surge" for finding in findings)
+
+
+def test_effective_params_merge_defaults_and_config() -> None:
+    rule = next(rule for rule in default_rules() if rule.rule_id == "brute-force")
+    config = Config(rules={"brute-force": RuleSettings(params={"threshold": 9})})
+    params = effective_params(rule, config)
+    assert params == {"threshold": 9, "minutes": 10}
+
+
+def test_validate_config_rejects_unknown_rule() -> None:
+    config = Config(rules={"does-not-exist": RuleSettings()})
+    with pytest.raises(ConfigError, match="unknown rule"):
+        validate_config(config)
+
+
+def test_validate_config_rejects_unknown_parameter() -> None:
+    config = Config(rules={"brute-force": RuleSettings(params={"nope": 1})})
+    with pytest.raises(ConfigError, match="unknown parameter"):
+        validate_config(config)
+
+
+def test_validate_config_rejects_unknown_suppression_rule() -> None:
+    config = Config(suppressions=[Suppression(rule_id="does-not-exist")])
+    with pytest.raises(ConfigError, match="suppression references unknown rule"):
+        validate_config(config)
+
+
+def test_example_config_is_valid() -> None:
+    from security_triage_agent.config import load_config
+
+    config = load_config(EXAMPLE_CONFIG)
+    validate_config(config)
+    assert config.correlation_window_minutes == 120
+    findings = detect(store(), config=config)
+    assert len(findings) == 5

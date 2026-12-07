@@ -2,9 +2,11 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from typing import Any
 
+from security_triage_agent.config import Config, ConfigError
 from security_triage_agent.models import Event, Finding
 from security_triage_agent.store import EventStore
 
@@ -15,7 +17,8 @@ class Rule:
     name: str
     description: str
     severity: str
-    detect: Callable[[EventStore], list[Finding]]
+    detect: Callable[..., list[Finding]]
+    defaults: dict[str, Any] = field(default_factory=dict)
 
 
 def _window(events: list[Event], start: int, minutes: int) -> list[Event]:
@@ -53,12 +56,12 @@ def detect_brute_force(
     store: EventStore, *, threshold: int = 5, minutes: int = 10
 ) -> list[Finding]:
     findings: list[Finding] = []
-    by_ip: dict[str, list[Event]] = {}
+    by_key: dict[tuple[str, str], list[Event]] = {}
     for event in store.all():
         if event.failed:
-            by_ip.setdefault(event.source_ip, []).append(event)
+            by_key.setdefault((event.source_ip, event.actor), []).append(event)
 
-    for source_ip, failures in by_ip.items():
+    for (source_ip, actor), failures in by_key.items():
         failures.sort(key=lambda event: event.timestamp)
         index = 0
         while index < len(failures):
@@ -66,7 +69,6 @@ def detect_brute_force(
             if len(window) < threshold:
                 index += 1
                 continue
-            actor = Counter(event.actor for event in window).most_common(1)[0][0]
             evidence = [event.event_id for event in window]
             success = _first_success_after(
                 store,
@@ -178,6 +180,79 @@ def detect_data_read_surge(
     return _dedupe(findings)
 
 
+def detect_password_spray(
+    store: EventStore, *, threshold: int = 5, minutes: int = 10
+) -> list[Finding]:
+    findings: list[Finding] = []
+    by_ip: dict[str, list[Event]] = {}
+    for event in store.all():
+        if event.failed:
+            by_ip.setdefault(event.source_ip, []).append(event)
+
+    for source_ip, failures in by_ip.items():
+        failures.sort(key=lambda event: event.timestamp)
+        index = 0
+        while index < len(failures):
+            window = _window(failures, index, minutes)
+            actors = {event.actor for event in window}
+            if len(actors) < threshold:
+                index += 1
+                continue
+            findings.append(
+                Finding(
+                    rule_id="password-spray",
+                    rule_name="Authentication failures across many accounts",
+                    severity="high",
+                    title="Password spray across multiple accounts",
+                    actor="multiple",
+                    source_ip=source_ip,
+                    evidence=[event.event_id for event in window],
+                    summary=(
+                        f"{len(window)} failed logins across {len(actors)} accounts "
+                        f"from {source_ip} in {minutes} minute(s)."
+                    ),
+                    first_seen=window[0].timestamp,
+                    last_seen=window[-1].timestamp,
+                )
+            )
+            index += len(window)
+    return _dedupe(findings)
+
+
+def detect_new_admin_source(store: EventStore) -> list[Finding]:
+    findings: list[Finding] = []
+    for event in store.all():
+        if not (event.succeeded and event.privileged):
+            continue
+        prior_logins = [
+            prior
+            for prior in store.by_actor(event.actor)
+            if prior.succeeded and not prior.privileged and prior.timestamp < event.timestamp
+        ]
+        known_ips = {prior.source_ip for prior in prior_logins}
+        if not known_ips or event.source_ip in known_ips:
+            continue
+        evidence = [prior.event_id for prior in prior_logins[-3:]] + [event.event_id]
+        findings.append(
+            Finding(
+                rule_id="new-admin-source",
+                rule_name="Privileged action from a new source address",
+                severity="high",
+                title="Privileged action from a new source address",
+                actor=event.actor,
+                source_ip=event.source_ip,
+                evidence=evidence,
+                summary=(
+                    f"{event.actor} performed {event.action} from {event.source_ip}, "
+                    f"which has not been used for a successful login before."
+                ),
+                first_seen=prior_logins[-1].timestamp,
+                last_seen=event.timestamp,
+            )
+        )
+    return _dedupe(findings)
+
+
 def _first_success_after(
     store: EventStore, *, actor: str, source_ip: str, after: datetime, minutes: int
 ) -> Event | None:
@@ -193,9 +268,10 @@ def default_rules() -> list[Rule]:
         Rule(
             "brute-force",
             "Repeated authentication failures",
-            "Five or more failed logins from one source within ten minutes.",
+            "Five or more failed logins for one account from one source within ten minutes.",
             "high",
             detect_brute_force,
+            {"threshold": 5, "minutes": 10},
         ),
         Rule(
             "privileged-after-failures",
@@ -203,6 +279,7 @@ def default_rules() -> list[Rule]:
             "A successful privileged action after three or more recent failures.",
             "critical",
             detect_privileged_after_failures,
+            {"threshold": 3, "minutes": 30},
         ),
         Rule(
             "data-read-surge",
@@ -210,12 +287,66 @@ def default_rules() -> list[Rule]:
             "Ten or more successful reads by one actor within five minutes.",
             "high",
             detect_data_read_surge,
+            {"threshold": 10, "minutes": 5},
+        ),
+        Rule(
+            "password-spray",
+            "Authentication failures across many accounts",
+            "Failed logins for five or more distinct accounts from one source within ten minutes.",
+            "high",
+            detect_password_spray,
+            {"threshold": 5, "minutes": 10},
+        ),
+        Rule(
+            "new-admin-source",
+            "Privileged action from a new source address",
+            "A privileged action from an address not previously used for a successful login.",
+            "high",
+            detect_new_admin_source,
+            {},
         ),
     ]
 
 
-def detect(store: EventStore, rules: list[Rule] | None = None) -> list[Finding]:
+def effective_params(rule: Rule, config: Config | None = None) -> dict[str, Any]:
+    config = config or Config()
+    params = dict(rule.defaults)
+    params.update(config.settings_for(rule.rule_id).params)
+    return params
+
+
+def validate_config(config: Config, rules: list[Rule] | None = None) -> None:
+    """Reject rule ids, rule parameters, and suppressions that cannot work."""
+
+    rules = rules or default_rules()
+    by_id = {rule.rule_id: rule for rule in rules}
+    unknown_rules = sorted(set(config.rules) - set(by_id))
+    if unknown_rules:
+        raise ConfigError(f"config references unknown rule(s): {', '.join(unknown_rules)}")
+    for rule_id, settings in config.rules.items():
+        unknown_params = sorted(set(settings.params) - set(by_id[rule_id].defaults))
+        if unknown_params:
+            raise ConfigError(
+                f"config for {rule_id} has unknown parameter(s): {', '.join(unknown_params)}"
+            )
+    for suppression in config.suppressions:
+        if suppression.rule_id not in by_id:
+            raise ConfigError(f"suppression references unknown rule: {suppression.rule_id}")
+
+
+def detect(
+    store: EventStore,
+    rules: list[Rule] | None = None,
+    config: Config | None = None,
+) -> list[Finding]:
+    config = config or Config()
+    validated_rules = rules or default_rules()
+    validate_config(config, validated_rules)
     findings: list[Finding] = []
-    for rule in rules or default_rules():
-        findings.extend(rule.detect(store))
-    return _dedupe(findings)
+    for rule in validated_rules:
+        settings = config.settings_for(rule.rule_id)
+        if not settings.enabled:
+            continue
+        findings.extend(rule.detect(store, **effective_params(rule, config)))
+    deduped = _dedupe(findings)
+    return [finding for finding in deduped if not config.is_suppressed(finding)]

@@ -19,6 +19,17 @@ class Rule:
     severity: str
     detect: Callable[..., list[Finding]]
     defaults: dict[str, Any] = field(default_factory=dict)
+    techniques: tuple[str, ...] = ()
+
+
+ATTACK_TECHNIQUES: dict[str, tuple[str, ...]] = {
+    "brute-force": ("T1110.001",),
+    "privileged-after-failures": ("T1078",),
+    "data-read-surge": ("T1530",),
+    "password-spray": ("T1110.003",),
+    "new-admin-source": ("T1078",),
+    "authorization-probing": ("T1078",),
+}
 
 
 def _window(events: list[Event], start: int, minutes: int) -> list[Event]:
@@ -58,7 +69,7 @@ def detect_brute_force(
     findings: list[Finding] = []
     by_key: dict[tuple[str, str], list[Event]] = {}
     for event in store.all():
-        if event.failed:
+        if event.failed and event.authentication:
             by_key.setdefault((event.source_ip, event.actor), []).append(event)
 
     for (source_ip, actor), failures in by_key.items():
@@ -253,6 +264,51 @@ def detect_new_admin_source(store: EventStore) -> list[Finding]:
     return _dedupe(findings)
 
 
+def detect_authorization_probing(
+    store: EventStore, *, threshold: int = 5, minutes: int = 10
+) -> list[Finding]:
+    """Flag repeated denied non-authentication actions for one actor and source.
+
+    Authentication failures are handled by the brute-force rule. This rule
+    covers authorization failures against APIs, storage, or other resources,
+    which usually indicate permission probing or a broken client.
+    """
+
+    findings: list[Finding] = []
+    by_key: dict[tuple[str, str], list[Event]] = {}
+    for event in store.all():
+        if event.failed and not event.authentication:
+            by_key.setdefault((event.source_ip, event.actor), []).append(event)
+
+    for (source_ip, actor), failures in by_key.items():
+        failures.sort(key=lambda event: event.timestamp)
+        index = 0
+        while index < len(failures):
+            window = _window(failures, index, minutes)
+            if len(window) < threshold:
+                index += 1
+                continue
+            findings.append(
+                Finding(
+                    rule_id="authorization-probing",
+                    rule_name="Repeated authorization failures",
+                    severity="medium",
+                    title="Repeated authorization failures from one source",
+                    actor=actor,
+                    source_ip=source_ip,
+                    evidence=[event.event_id for event in window],
+                    summary=(
+                        f"{len(window)} denied actions for {actor} from {source_ip} "
+                        f"in {minutes} minute(s)."
+                    ),
+                    first_seen=window[0].timestamp,
+                    last_seen=window[-1].timestamp,
+                )
+            )
+            index += len(window)
+    return _dedupe(findings)
+
+
 def _first_success_after(
     store: EventStore, *, actor: str, source_ip: str, after: datetime, minutes: int
 ) -> Event | None:
@@ -272,6 +328,7 @@ def default_rules() -> list[Rule]:
             "high",
             detect_brute_force,
             {"threshold": 5, "minutes": 10},
+            ATTACK_TECHNIQUES["brute-force"],
         ),
         Rule(
             "privileged-after-failures",
@@ -280,6 +337,7 @@ def default_rules() -> list[Rule]:
             "critical",
             detect_privileged_after_failures,
             {"threshold": 3, "minutes": 30},
+            ATTACK_TECHNIQUES["privileged-after-failures"],
         ),
         Rule(
             "data-read-surge",
@@ -288,6 +346,7 @@ def default_rules() -> list[Rule]:
             "high",
             detect_data_read_surge,
             {"threshold": 10, "minutes": 5},
+            ATTACK_TECHNIQUES["data-read-surge"],
         ),
         Rule(
             "password-spray",
@@ -296,6 +355,7 @@ def default_rules() -> list[Rule]:
             "high",
             detect_password_spray,
             {"threshold": 5, "minutes": 10},
+            ATTACK_TECHNIQUES["password-spray"],
         ),
         Rule(
             "new-admin-source",
@@ -304,6 +364,16 @@ def default_rules() -> list[Rule]:
             "high",
             detect_new_admin_source,
             {},
+            ATTACK_TECHNIQUES["new-admin-source"],
+        ),
+        Rule(
+            "authorization-probing",
+            "Repeated authorization failures",
+            "Five or more denied non-login actions for one actor and source within ten minutes.",
+            "medium",
+            detect_authorization_probing,
+            {"threshold": 5, "minutes": 10},
+            ATTACK_TECHNIQUES["authorization-probing"],
         ),
     ]
 
@@ -347,6 +417,8 @@ def detect(
         settings = config.settings_for(rule.rule_id)
         if not settings.enabled:
             continue
-        findings.extend(rule.detect(store, **effective_params(rule, config)))
+        for finding in rule.detect(store, **effective_params(rule, config)):
+            finding.techniques = list(rule.techniques)
+            findings.append(finding)
     deduped = _dedupe(findings)
     return [finding for finding in deduped if not config.is_suppressed(finding)]

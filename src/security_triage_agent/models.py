@@ -23,6 +23,15 @@ READ_ACTIONS = {
     "export",
 }
 
+AUTH_ACTIONS = {
+    "authenticate",
+    "authentication",
+    "login",
+    "signin",
+    "sign-in",
+    "sign_in",
+}
+
 
 @dataclass(slots=True)
 class Event:
@@ -43,6 +52,15 @@ class Event:
     @property
     def succeeded(self) -> bool:
         return self.outcome.lower() in {"success", "succeeded", "allowed", "ok"}
+
+    @property
+    def authentication(self) -> bool:
+        action = self.action.lower()
+        return (
+            action in AUTH_ACTIONS
+            or action.startswith("auth:login")
+            or action.startswith("auth:signin")
+        )
 
     @property
     def privileged(self) -> bool:
@@ -95,6 +113,7 @@ class Finding:
     summary: str
     first_seen: datetime
     last_seen: datetime
+    techniques: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -108,6 +127,7 @@ class Finding:
             "summary": self.summary,
             "first_seen": self.first_seen.isoformat(),
             "last_seen": self.last_seen.isoformat(),
+            "techniques": self.techniques,
         }
 
     @property

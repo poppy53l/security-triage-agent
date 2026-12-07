@@ -55,17 +55,24 @@ small, testable, and independent. A finding carries:
 - actor and source IP;
 - evidence event ids;
 - a one-sentence summary;
-- first and last seen timestamps.
+- first and last seen timestamps;
+- ATT&CK technique ids.
 
-Five rules ship by default:
+Six rules ship by default:
 
-| Rule | Logic |
-|---|---|
-| `brute-force` | failed logins for one account from one source |
-| `privileged-after-failures` | privileged success after recent failures |
-| `data-read-surge` | read burst by one actor |
-| `password-spray` | failures across many accounts from one source |
-| `new-admin-source` | privileged action from an unseen source |
+| Rule | ATT&CK | Logic |
+|---|---|---|
+| `brute-force` | T1110.001 | failed logins for one account from one source |
+| `privileged-after-failures` | T1078 | privileged success after recent failures |
+| `data-read-surge` | T1530 | read burst by one actor |
+| `password-spray` | T1110.003 | failures across many accounts from one source |
+| `new-admin-source` | T1078 | privileged action from an unseen source |
+| `authorization-probing` | T1078 | repeated denied non-login actions from one source |
+
+`brute-force` counts only authentication failures. `authorization-probing` handles
+denied non-login actions such as API or storage calls. Keeping them separate means a
+client hammering resources it cannot read does not look like a login attack, and a
+real login attack is not diluted by permission errors.
 
 Findings are deduplicated by `(rule_id, actor, source_ip)`. Suppressions are applied
 after deduplication, so a suppression removes the merged finding, not one window of
@@ -143,8 +150,12 @@ hash_n = SHA-256(timestamp || kind || canonical_json(payload) || hash_{n-1})
 ```
 
 `triage-agent audit verify` recomputes the chain. An edited payload, inserted entry,
-or reordered entry fails verification. Truncation of the final entries cannot be
-detected without an external copy of the head hash.
+or reordered entry fails verification. The chain alone cannot prove it saw the final
+entries: an attacker could truncate the file at an earlier valid prefix. `run
+--head-out` writes the head hash to a separate file after the run, and `audit verify
+--head-file` (or `--expect-head`) compares it. A mismatch means the file was
+truncated or replaced. The head should live outside the audit directory when the
+threat model includes an attacker who can rewrite both.
 
 ## Configuration
 
@@ -183,6 +194,8 @@ system.
   list is only possible for a hand-built finding.
 - The timeline is sorted and capped, but evidence events are retained.
 - Every audit entry commits to the previous one.
+- Every finding carries at least one ATT&CK technique id.
+- Authentication and authorization failures are counted by different rules.
 
 ## Failure modes considered
 
@@ -199,6 +212,8 @@ system.
 | Approval typo | unknown ids simply approve nothing |
 | Accidental execution | executor requires `approved` status and is simulated |
 | Audit edited after the fact | hash chain verification |
+| Audit truncated after the fact | external head checkpoint |
+| Permission denials counted as login failures | authentication-only brute-force |
 | Report mistaken for action | status is printed on every action |
 | HTML report injection | all report values are HTML-escaped |
 
@@ -211,7 +226,8 @@ Real integrations would need:
 - preconditions and postcondition checks;
 - a rollback plan for each action kind;
 - rate limits and blast-radius limits;
-- an external witness or signed head for the audit chain;
+- an external witness or signed head for the audit chain, rather than a plain head
+  file that an attacker may also rewrite;
 - an explicit separation between the approval service and the executor.
 
 The current code keeps those concerns out of scope on purpose. Adding them is the
@@ -223,4 +239,4 @@ next project, not a hidden feature of this one.
 - Autonomous response.
 - Threat hunting across multiple data sources.
 - Real cloud or identity integrations.
-- Model training or fine-tuning.
+- Learning from analyst feedback.

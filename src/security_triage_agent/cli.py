@@ -66,6 +66,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Audit JSONL path (default: audit/triage.jsonl)",
     )
     run_cmd.add_argument("--no-audit", action="store_true", help="Do not write an audit file")
+    run_cmd.add_argument(
+        "--head-out",
+        default=None,
+        help="Write the audit chain head to this path for later truncation checks",
+    )
 
     rules_cmd = sub.add_parser("rules", help="List detection rules")
     rules_cmd.add_argument("--format", choices=["text", "json"], default="text")
@@ -80,6 +85,17 @@ def build_parser() -> argparse.ArgumentParser:
     audit_sub = audit_cmd.add_subparsers(dest="audit_command", required=True)
     verify_cmd = audit_sub.add_parser("verify", help="Verify an audit hash chain")
     verify_cmd.add_argument("path", help="Audit JSONL path")
+    head_group = verify_cmd.add_mutually_exclusive_group()
+    head_group.add_argument(
+        "--head-file",
+        default=None,
+        help="Compare the chain head with the head written by --head-out",
+    )
+    head_group.add_argument(
+        "--expect-head",
+        default=None,
+        help="Compare the chain head with this hash",
+    )
 
     return parser
 
@@ -117,6 +133,9 @@ def _render(run, output_format: str) -> str:
 
 
 def _cmd_run(args: argparse.Namespace) -> int:
+    if args.no_audit and args.head_out:
+        print("error: --head-out requires an audit file", file=sys.stderr)
+        return 2
     config = load_config(args.config)
     validate_config(config)
     store = EventStore.from_jsonl(args.events)
@@ -170,6 +189,11 @@ def _cmd_run(args: argparse.Namespace) -> int:
         },
     )
     audit_path = audit.write()
+    if args.head_out:
+        head_path = Path(args.head_out)
+        head_path.parent.mkdir(parents=True, exist_ok=True)
+        head_path.write_text(audit.head + "\n", encoding="utf-8")
+        print(f"head: {head_path}", file=sys.stderr)
 
     report = _render(run, args.format)
     if args.output:
@@ -200,6 +224,7 @@ def _cmd_rules(args: argparse.Namespace) -> int:
                 "description": rule.description,
                 "enabled": settings.enabled,
                 "params": effective_params(rule, config),
+                "techniques": list(rule.techniques),
             }
         )
     if args.format == "json":
@@ -209,7 +234,8 @@ def _cmd_rules(args: argparse.Namespace) -> int:
         state = "enabled " if rule["enabled"] else "disabled"
         params = " ".join(f"{key}={value}" for key, value in sorted(rule["params"].items()))
         print(
-            f"{rule['rule_id']:<28} {rule['severity']:<9} {state}  {rule['description']} ({params})"
+            f"{rule['rule_id']:<28} {rule['severity']:<9} {state}  "
+            f"{rule['description']} ({params}) attack={','.join(rule['techniques'])}"
         )
     return 0
 
@@ -267,8 +293,15 @@ def _cmd_eval(args: argparse.Namespace) -> int:
 def _cmd_audit(args: argparse.Namespace) -> int:
     if args.audit_command != "verify":
         return 2
+    expected_head = args.expect_head
+    if args.head_file:
+        try:
+            expected_head = Path(args.head_file).read_text(encoding="utf-8-sig").strip()
+        except FileNotFoundError:
+            print(f"error: head file not found: {args.head_file}", file=sys.stderr)
+            return 2
     try:
-        verification = verify_audit(args.path)
+        verification = verify_audit(args.path, expected_head=expected_head)
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

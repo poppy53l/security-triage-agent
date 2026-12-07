@@ -112,11 +112,12 @@ class AuditLog:
         return self.path
 
 
-def verify_audit(path: str | Path) -> AuditVerification:
+def verify_audit(path: str | Path, *, expected_head: str | None = None) -> AuditVerification:
     """Verify the hash chain of an audit file.
 
-    The chain detects edits, insertions, and reordering. It cannot detect
-    truncation of the final entries without an external copy of the head hash.
+    The chain detects edits, insertions, and reordering. Truncation of the final
+    entries is only detected when the caller supplies ``expected_head`` from an
+    external checkpoint written after the run.
     """
 
     file_path = Path(path)
@@ -185,6 +186,26 @@ def verify_audit(path: str | Path) -> AuditVerification:
             )
         prev_hash = str(data["hash"])
         count += 1
+
+    if expected_head is not None:
+        normalized = expected_head.strip().lower()
+        if not normalized:
+            return AuditVerification(
+                ok=False,
+                entries=count,
+                head=prev_hash,
+                error="expected head is empty",
+            )
+        if prev_hash != normalized:
+            return AuditVerification(
+                ok=False,
+                entries=count,
+                head=prev_hash,
+                error=(
+                    "head mismatch: the audit file may be truncated or replaced "
+                    f"(expected {normalized}, got {prev_hash})"
+                ),
+            )
 
     return AuditVerification(ok=True, entries=count, head=prev_hash)
 

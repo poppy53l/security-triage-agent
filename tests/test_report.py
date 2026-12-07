@@ -34,12 +34,13 @@ def empty_run() -> TriageRun:
 def test_render_text_has_correlated_incidents() -> None:
     output = render_text(run())
     assert "run id: RUN-" in output
-    assert "events: 38" in output
-    assert "incidents: 4" in output
-    assert "findings: 5" in output
-    assert "actions: 10 proposed, 0 executed (simulated)" in output
+    assert "events: 45" in output
+    assert "incidents: 5" in output
+    assert "findings: 6" in output
+    assert "actions: 12 proposed, 0 executed (simulated)" in output
     assert "INC-001 [CRITICAL] Possible account compromise leading to privilege use" in output
     assert "rules: brute-force, privileged-after-failures" in output
+    assert "attack: T1110.001" in output
     assert "blast radius:" in output
     assert "status=proposed" in output
 
@@ -55,6 +56,8 @@ def test_render_markdown_has_tables() -> None:
     assert output.startswith("# Security triage report")
     assert "| Incident | Severity | Rules | Actor | Source | Actions |" in output
     assert "### Findings" in output
+    assert "| Rule | Severity | ATT&CK | Summary | Evidence |" in output
+    assert "`T1110.001`" in output
     assert "### Evidence" in output
     assert "### Proposed actions" in output
     assert "`evt-0010`*" in output
@@ -67,11 +70,12 @@ def test_render_markdown_empty_run() -> None:
 
 def test_render_json_round_trips() -> None:
     payload = json.loads(render_json(run()))
-    assert payload["event_count"] == 38
-    assert len(payload["incidents"]) == 4
-    assert sum(len(incident["findings"]) for incident in payload["incidents"]) == 5
-    assert sum(len(incident["actions"]) for incident in payload["incidents"]) == 10
+    assert payload["event_count"] == 45
+    assert len(payload["incidents"]) == 5
+    assert sum(len(incident["findings"]) for incident in payload["incidents"]) == 6
+    assert sum(len(incident["actions"]) for incident in payload["incidents"]) == 12
     assert payload["incidents"][0]["findings"][0]["rule_id"] == "privileged-after-failures"
+    assert payload["incidents"][0]["findings"][0]["techniques"] == ["T1078"]
     assert payload["incidents"][0]["actions"][0]["blast_radius"]
 
 
@@ -82,6 +86,8 @@ def test_render_html_is_self_contained() -> None:
     assert "<style>" in output
     assert "INC-001" in output
     assert "Password spray across multiple accounts" in output
+    assert "authorization-probing" in output
+    assert "T1110.003" in output
     assert "Blast radius" in output
     assert "Execution is simulated" in output
     assert "<script" not in output

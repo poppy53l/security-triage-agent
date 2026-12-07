@@ -25,8 +25,8 @@ def test_cli_run_text(tmp_path: Path, capsys) -> None:
     code = main(["run", SAMPLE, "--audit-out", str(audit)])
     out = capsys.readouterr().out
     assert code == 0
-    assert "incidents: 4" in out
-    assert "findings: 5" in out
+    assert "incidents: 5" in out
+    assert "findings: 6" in out
     assert "INC-001 [CRITICAL]" in out
     assert audit.exists()
 
@@ -36,10 +36,10 @@ def test_cli_run_json(tmp_path: Path, capsys) -> None:
     code = main(["run", SAMPLE, "--format", "json", "--audit-out", str(audit)])
     payload = json.loads(capsys.readouterr().out)
     assert code == 0
-    assert payload["event_count"] == 38
-    assert len(payload["incidents"]) == 4
-    assert sum(len(incident["findings"]) for incident in payload["incidents"]) == 5
-    assert sum(len(incident["actions"]) for incident in payload["incidents"]) == 10
+    assert payload["event_count"] == 45
+    assert len(payload["incidents"]) == 5
+    assert sum(len(incident["findings"]) for incident in payload["incidents"]) == 6
+    assert sum(len(incident["actions"]) for incident in payload["incidents"]) == 12
     assert payload["incidents"][0]["severity"] == "critical"
 
 
@@ -159,6 +159,7 @@ def test_cli_rules_text(capsys) -> None:
         "data-read-surge",
         "password-spray",
         "new-admin-source",
+        "authorization-probing",
     ):
         assert rule_id in out
 
@@ -167,8 +168,9 @@ def test_cli_rules_json(capsys) -> None:
     code = main(["rules", "--format", "json"])
     payload = json.loads(capsys.readouterr().out)
     assert code == 0
-    assert len(payload) == 5
+    assert len(payload) == 6
     assert payload[0]["params"]["threshold"] == 5
+    assert payload[0]["techniques"] == ["T1110.001"]
     assert all(item["enabled"] for item in payload)
 
 
@@ -241,8 +243,76 @@ def test_cli_audit_verify_ok(tmp_path: Path, capsys) -> None:
     code = main(["audit", "verify", str(audit)])
     out = capsys.readouterr().out
     assert code == 0
-    assert "audit ok: 21 entries" in out
+    assert "audit ok: 25 entries" in out
     assert "head:" in out
+
+
+def test_cli_head_out_and_verify(tmp_path: Path, capsys) -> None:
+    audit = audit_path(tmp_path)
+    head = tmp_path / "audit.head"
+    code = main(["run", SAMPLE, "--audit-out", str(audit), "--head-out", str(head)])
+    capsys.readouterr()
+    assert code == 0
+    assert head.exists()
+    assert len(head.read_text(encoding="utf-8").strip()) == 64
+
+    code = main(["audit", "verify", str(audit), "--head-file", str(head)])
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "audit ok: 25 entries" in out
+
+
+def test_cli_head_file_detects_truncation(tmp_path: Path, capsys) -> None:
+    audit = audit_path(tmp_path)
+    head = tmp_path / "audit.head"
+    assert main(["run", SAMPLE, "--audit-out", str(audit), "--head-out", str(head)]) == 0
+    capsys.readouterr()
+    lines = audit.read_text(encoding="utf-8").splitlines()
+    audit.write_text("\n".join(lines[:-1]) + "\n", encoding="utf-8")
+
+    code = main(["audit", "verify", str(audit), "--head-file", str(head)])
+    err = capsys.readouterr().err
+    assert code == 1
+    assert "head mismatch" in err
+    assert "truncated" in err
+
+
+def test_cli_expect_head(tmp_path: Path, capsys) -> None:
+    audit = audit_path(tmp_path)
+    head = tmp_path / "audit.head"
+    assert main(["run", SAMPLE, "--audit-out", str(audit), "--head-out", str(head)]) == 0
+    capsys.readouterr()
+    expected = head.read_text(encoding="utf-8").strip()
+
+    code = main(["audit", "verify", str(audit), "--expect-head", expected])
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "audit ok: 25 entries" in out
+
+
+def test_cli_missing_head_file(tmp_path: Path, capsys) -> None:
+    audit = audit_path(tmp_path)
+    assert main(["run", SAMPLE, "--audit-out", str(audit)]) == 0
+    capsys.readouterr()
+    code = main(["audit", "verify", str(audit), "--head-file", str(tmp_path / "missing.head")])
+    err = capsys.readouterr().err
+    assert code == 2
+    assert "head file not found" in err
+
+
+def test_cli_head_out_requires_audit(tmp_path: Path, capsys) -> None:
+    code = main(
+        [
+            "run",
+            SAMPLE,
+            "--no-audit",
+            "--head-out",
+            str(tmp_path / "audit.head"),
+        ]
+    )
+    err = capsys.readouterr().err
+    assert code == 2
+    assert "requires an audit file" in err
 
 
 def test_cli_audit_verify_detects_tampering(tmp_path: Path, capsys) -> None:

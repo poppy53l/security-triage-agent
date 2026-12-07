@@ -60,7 +60,7 @@ def test_executor_simulates_approved_action() -> None:
 def test_apply_approvals_all_protects_critical() -> None:
     triage_run = run()
     results = apply_approvals(triage_run, approve_all=True)
-    assert len(results) == 9
+    assert len(results) == 11
     assert all(result.simulated for result in results)
     critical = [item for item in triage_run.actions if item.risk == "critical"]
     assert len(critical) == 1
@@ -75,7 +75,7 @@ def test_apply_approvals_all_protects_critical() -> None:
 def test_apply_approvals_all_critical_executes_everything() -> None:
     triage_run = run()
     results = apply_approvals(triage_run, approve_all=True, approve_all_critical=True)
-    assert len(results) == 10
+    assert len(results) == 12
     assert all(item.status == "executed-simulated" for item in triage_run.actions)
 
 
@@ -118,7 +118,7 @@ def test_audit_records_decisions_and_executions(tmp_path: Path) -> None:
     audit = AuditLog(path=tmp_path / "audit.jsonl")
     apply_approvals(triage_run, approve_ids={"ACT-001"}, audit=audit)
     kinds = [entry.kind for entry in audit.entries]
-    assert kinds.count("approval_decision") == 10
+    assert kinds.count("approval_decision") == 12
     assert kinds.count("action_executed") == 1
     decisions = [entry for entry in audit.entries if entry.kind == "approval_decision"]
     assert any(entry.payload["decision"] == "approved-explicit" for entry in decisions)
@@ -145,6 +145,44 @@ def test_audit_chain_verifies(tmp_path: Path) -> None:
     assert verification.ok is True
     assert verification.entries == len(audit.entries)
     assert verification.head == audit.head
+
+
+def test_audit_verifies_with_expected_head(tmp_path: Path) -> None:
+    audit = AuditLog(path=tmp_path / "audit.jsonl")
+    audit.record("one", {"value": 1})
+    audit.record("two", {"value": 2})
+    written = audit.write()
+    assert written is not None
+    verification = verify_audit(written, expected_head=audit.head)
+    assert verification.ok is True
+
+
+def test_audit_detects_truncation_with_expected_head(tmp_path: Path) -> None:
+    audit = AuditLog(path=tmp_path / "audit.jsonl")
+    audit.record("one", {"value": 1})
+    audit.record("two", {"value": 2})
+    written = audit.write()
+    assert written is not None
+    expected = audit.head
+
+    lines = written.read_text(encoding="utf-8").splitlines()
+    written.write_text("\n".join(lines[:-1]) + "\n", encoding="utf-8")
+
+    without_head = verify_audit(written)
+    assert without_head.ok is True
+    with_head = verify_audit(written, expected_head=expected)
+    assert with_head.ok is False
+    assert "head mismatch" in with_head.error
+
+
+def test_audit_rejects_empty_expected_head(tmp_path: Path) -> None:
+    audit = AuditLog(path=tmp_path / "audit.jsonl")
+    audit.record("one", {"value": 1})
+    written = audit.write()
+    assert written is not None
+    verification = verify_audit(written, expected_head="   ")
+    assert verification.ok is False
+    assert "expected head is empty" in verification.error
 
 
 def test_audit_detects_payload_tampering(tmp_path: Path) -> None:
@@ -226,4 +264,4 @@ def test_reject_unapproved_marks_actions() -> None:
     audit = AuditLog()
     reject_unapproved(triage_run, audit=audit)
     assert all(item.status == "not-approved" for item in triage_run.actions)
-    assert [entry.kind for entry in audit.entries] == ["approval_decision"] * 10
+    assert [entry.kind for entry in audit.entries] == ["approval_decision"] * 12

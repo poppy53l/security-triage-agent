@@ -39,17 +39,18 @@ def finding(**overrides) -> Finding:
 
 def test_agent_builds_correlated_incidents_and_actions() -> None:
     run = TriageAgent(store()).run()
-    assert len(run.incidents) == 4
-    assert len(run.findings) == 5
-    assert len(run.actions) == 10
+    assert len(run.incidents) == 5
+    assert len(run.findings) == 6
+    assert len(run.actions) == 12
     assert [incident.incident_id for incident in run.incidents] == [
         "INC-001",
         "INC-002",
         "INC-003",
         "INC-004",
+        "INC-005",
     ]
     assert [action.action_id for action in run.actions] == [
-        f"ACT-{index:03d}" for index in range(1, 11)
+        f"ACT-{index:03d}" for index in range(1, 13)
     ]
 
 
@@ -74,6 +75,18 @@ def test_agent_keeps_spray_and_other_incidents_separate() -> None:
     assert spray.rule_ids == ["password-spray"]
     assert len(spray.findings) == 1
     assert len(spray.timeline) == 5
+
+
+def test_agent_handles_authorization_probing() -> None:
+    run = TriageAgent(store()).run()
+    incident = next(item for item in run.incidents if "authorization-probing" in item.rule_ids)
+    assert incident.actor == "grace"
+    assert incident.severity == "medium"
+    assert incident.rule_ids == ["authorization-probing"]
+    assert {action.kind for action in incident.actions} == {
+        "notify_owner",
+        "review_permissions",
+    }
 
 
 def test_agent_actions_default_to_proposed() -> None:
@@ -110,7 +123,7 @@ def test_custom_planner_is_used() -> None:
             return [ActionSpec("notify_owner", finding.actor, "custom", "low", "none")]
 
     run = TriageAgent(store(), planner=SingleActionPlanner()).run()
-    assert len(run.actions) == 4
+    assert len(run.actions) == 5
     assert {action.kind for action in run.actions} == {"notify_owner"}
 
 

@@ -36,3 +36,10 @@
 {"event_id":"evt-0054","timestamp":"2026-12-01T04:02:00+00:00","actor":"elif","action":"auth:login","outcome":"failure","source_ip":"198.51.100.77"}
 {"event_id":"evt-0060","timestamp":"2026-12-01T05:00:00+00:00","actor":"frank","action":"auth:login","outcome":"success","source_ip":"10.0.0.12","resource":"console"}
 {"event_id":"evt-0061","timestamp":"2026-12-01T05:10:00+00:00","actor":"frank","action":"iam:CreateUser","outcome":"success","source_ip":"203.0.113.66","resource":"user/frank"}
+{"event_id":"evt-0069","timestamp":"2026-12-01T05:45:00+00:00","actor":"grace","action":"auth:login","outcome":"success","source_ip":"10.0.0.30","resource":"console"}
+{"event_id":"evt-0070","timestamp":"2026-12-01T06:00:00+00:00","actor":"grace","action":"s3:GetObject","outcome":"denied","source_ip":"203.0.113.150","resource":"s3://finance/ledger.xlsx","user_agent":"python-requests/2.32"}
+{"event_id":"evt-0071","timestamp":"2026-12-01T06:00:30+00:00","actor":"grace","action":"s3:GetObject","outcome":"denied","source_ip":"203.0.113.150","resource":"s3://finance/payroll.csv","user_agent":"python-requests/2.32"}
+{"event_id":"evt-0072","timestamp":"2026-12-01T06:01:00+00:00","actor":"grace","action":"s3:GetObject","outcome":"denied","source_ip":"203.0.113.150","resource":"s3://shared/keys.txt","user_agent":"python-requests/2.32"}
+{"event_id":"evt-0073","timestamp":"2026-12-01T06:01:30+00:00","actor":"grace","action":"s3:GetObject","outcome":"denied","source_ip":"203.0.113.150","resource":"s3://security/audit.log","user_agent":"python-requests/2.32"}
+{"event_id":"evt-0074","timestamp":"2026-12-01T06:02:00+00:00","actor":"grace","action":"s3:GetObject","outcome":"denied","source_ip":"203.0.113.150","resource":"s3://finance/invoices.zip","user_agent":"python-requests/2.32"}
+{"event_id":"evt-0075","timestamp":"2026-12-01T06:02:30+00:00","actor":"grace","action":"s3:GetObject","outcome":"denied","source_ip":"203.0.113.150","resource":"s3://backup/db.dump","user_agent":"python-requests/2.32"}

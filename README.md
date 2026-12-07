@@ -31,7 +31,7 @@ without hiding the reasoning.
 
 This project makes that step explicit and auditable:
 
-- every finding cites event ids;
+- every finding cites event ids and maps to ATT&CK techniques;
 - findings for the same actor and source address merge into one incident;
 - every proposed action names its target, reason, risk, blast radius, and incident;
 - critical-risk actions are protected from blanket approval;
@@ -42,22 +42,26 @@ This project makes that step explicit and auditable:
 
 ## What it detects
 
-| Rule | Severity | Logic |
-|---|---|---|
-| `brute-force` | high | five or more failed logins for one account from one source within ten minutes |
-| `privileged-after-failures` | critical | a successful privileged action after three or more recent failures |
-| `data-read-surge` | high | ten or more successful reads by one actor within five minutes |
-| `password-spray` | high | failed logins for five or more distinct accounts from one source within ten minutes |
-| `new-admin-source` | high | a privileged action from an address not previously used for a successful login |
+| Rule | Severity | ATT&CK | Logic |
+|---|---|---|---|
+| `brute-force` | high | T1110.001 | five or more failed logins for one account from one source within ten minutes |
+| `privileged-after-failures` | critical | T1078 | a successful privileged action after three or more recent failures |
+| `data-read-surge` | high | T1530 | ten or more successful reads by one actor within five minutes |
+| `password-spray` | high | T1110.003 | failed logins for five or more distinct accounts from one source within ten minutes |
+| `new-admin-source` | high | T1078 | a privileged action from an address not previously used for a successful login |
+| `authorization-probing` | medium | T1078 | five or more denied non-login actions for one actor and source within ten minutes |
 
-The sample corpus contains five findings that correlate into four incidents:
+The sample corpus contains six findings that correlate into five incidents:
 
 1. bob: brute-force followed by privilege use (one critical incident);
 2. dave: burst of customer-data reads;
 3. mallory-style password spray across five accounts from one address;
-4. frank: privileged action from a new source address.
+4. frank: privileged action from a new source address;
+5. grace: repeated denied reads against finance and backup objects from one source.
 
-It also contains benign noise that should not fire.
+It also contains benign noise that should not fire. Authentication failures and
+authorization failures are handled separately: the brute-force rule only counts
+login failures, so permission denials cannot create a fake login attack.
 
 ## Example
 
@@ -65,17 +69,19 @@ It also contains benign noise that should not fire.
 $ triage-agent run data/sample_events.jsonl
 triage run: 2026-12-07T11:44:51+00:00
 run id: RUN-20261207T114451Z-9d797e
-events: 38
-incidents: 4
-findings: 5
-actions: 10 proposed, 0 executed (simulated)
+events: 45
+incidents: 5
+findings: 6
+actions: 12 proposed, 0 executed (simulated)
 
 INC-001 [CRITICAL] Possible account compromise leading to privilege use
   rules: brute-force, privileged-after-failures
   actor: bob  source: 198.51.100.23
   window: 2026-12-01T02:10:00+00:00 -> 2026-12-01T02:15:00+00:00
   - [CRITICAL] privileged-after-failures: bob performed iam:CreateAccessKey from 198.51.100.23 after 6 failed logins.
+      attack: T1078
   - [HIGH] brute-force: 6 failed logins for bob from 198.51.100.23 in 3 minute(s).
+      attack: T1110.001
   evidence: evt-0010, evt-0011, evt-0012, evt-0013, evt-0014, evt-0015, evt-0016, evt-0017
   actions:
     ACT-001 disable_account        bob                  risk=critical status=proposed
@@ -104,6 +110,7 @@ triage-agent run data/sample_events.jsonl
 triage-agent run data/sample_events.jsonl --format markdown
 triage-agent run data/sample_events.jsonl --format html --output report.html
 triage-agent run data/sample_events.jsonl --approve-all
+triage-agent run data/sample_events.jsonl --audit-out audit/run.jsonl --head-out audit/run.head
 ```
 
 Compare detections against the expected sample findings:
@@ -113,15 +120,16 @@ triage-agent eval data/sample_events.jsonl data/expected_findings.json
 ```
 
 ```text
-expected: 5
-detected: 5
-true positives: 5
+expected: 6
+detected: 6
+true positives: 6
 false positives: 0
 false negatives: 0
 precision: 1.00
 recall: 1.00
 per-rule:
   rule                         detected expected  tp  fp  fn
+  authorization-probing               1        1   1   0   0
   brute-force                         1        1   1   0   0
   data-read-surge                     1        1   1   0   0
   new-admin-source                    1        1   1   0   0
@@ -168,18 +176,22 @@ fixed genesis hash; every later entry commits to the previous one. Verify a run
 offline:
 
 ```bash
-triage-agent run data/sample_events.jsonl --audit-out audit/run.jsonl
-triage-agent audit verify audit/run.jsonl
+triage-agent run data/sample_events.jsonl \
+  --audit-out audit/run.jsonl \
+  --head-out audit/run.head
+triage-agent audit verify audit/run.jsonl --head-file audit/run.head
 ```
 
 ```text
-audit ok: 21 entries
+audit ok: 25 entries
 head: 3f4c9a...
 ```
 
-Editing a payload, reordering entries, or breaking the chain is detected. Truncating
-the final entries is not detectable without an external copy of the head hash;
-that is documented as a limitation, not hidden.
+Editing a payload, reordering entries, or breaking the chain is detected. The head
+file is written after the run and stored separately. Passing it to `audit verify`
+also detects truncation of the final entries, which the chain alone cannot catch.
+Keep the head outside the audit directory if the threat model includes an attacker
+who can rewrite both files.
 
 ## Configuration
 
@@ -198,6 +210,11 @@ minutes = 10
 enabled = true
 threshold = 10
 minutes = 5
+
+[rules.authorization-probing]
+enabled = true
+threshold = 5
+minutes = 10
 
 [[suppressions]]
 rule_id = "data-read-surge"
@@ -290,8 +307,11 @@ security-triage-agent/
   about production performance.
 - The executor is simulated. There are no integrations with cloud, identity, or
   network controls.
-- The audit chain detects edits, insertions, and reordering. It does not detect
-  truncation of the final entries without an external head hash.
+- The audit chain detects edits, insertions, and reordering. Truncation of the final
+  entries is only detected when the head hash is stored separately with `--head-out`
+  and supplied to `audit verify`; the chain alone cannot prove it saw every entry.
+- ATT&CK mappings are rule-level, not per-event. They label the behaviour a rule
+  covers, not a confirmed adversary technique.
 - Timestamps are assumed to be ISO 8601 and timezone-aware.
 
 ## Development
@@ -302,11 +322,12 @@ ruff format --check .
 pytest --cov=security_triage_agent --cov-branch
 triage-agent eval data/sample_events.jsonl data/expected_findings.json
 triage-agent run data/sample_events.jsonl --format html --output report.html
-triage-agent audit verify audit/triage.jsonl
+triage-agent run data/sample_events.jsonl --audit-out audit/run.jsonl --head-out audit/run.head
+triage-agent audit verify audit/run.jsonl --head-file audit/run.head
 ```
 
-Quality baseline for v0.2.0: 126 tests, 97% branch coverage, CI on Python 3.11 and
-3.12.
+Quality baseline for v0.3.0: 139 tests, 97% branch coverage, CI on Python 3.11 and
+3.12. The sample corpus evaluates to precision 1.00 and recall 1.00.
 
 ## License
 

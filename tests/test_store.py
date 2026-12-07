@@ -13,7 +13,7 @@ SAMPLE = ROOT / "data" / "sample_events.jsonl"
 
 def test_load_sample_events() -> None:
     store = EventStore.from_jsonl([SAMPLE])
-    assert len(store.all()) == 38
+    assert len(store.all()) == 45
 
 
 def test_events_are_sorted_by_time() -> None:
@@ -41,8 +41,8 @@ def test_by_ip_and_by_actor_are_read_only_copies() -> None:
 
 def test_search_filters() -> None:
     store = EventStore.from_jsonl([SAMPLE])
-    assert len(store.search(action_prefix="auth:")) == 21
-    assert len(store.search(outcome="success")) == 25
+    assert len(store.search(action_prefix="auth:")) == 22
+    assert len(store.search(outcome="success")) == 26
     assert len(store.search(actor="frank", action_prefix="iam:")) == 1
     assert store.search(actor="frank", outcome="failure") == []
 

@@ -8,6 +8,7 @@ from security_triage_agent.config import Config, ConfigError, RuleSettings, Supp
 from security_triage_agent.rules import (
     default_rules,
     detect,
+    detect_authorization_probing,
     detect_brute_force,
     detect_data_read_surge,
     detect_new_admin_source,
@@ -107,15 +108,36 @@ def test_new_admin_source_ignores_known_addresses() -> None:
     assert {finding.actor for finding in findings} == {"frank"}
 
 
+def test_authorization_probing_detects_grace() -> None:
+    findings = detect_authorization_probing(store())
+    assert len(findings) == 1
+    finding = findings[0]
+    assert finding.rule_id == "authorization-probing"
+    assert finding.actor == "grace"
+    assert finding.source_ip == "203.0.113.150"
+    assert finding.severity == "medium"
+    assert len(finding.evidence) == 6
+
+
+def test_authorization_probing_threshold_is_configurable() -> None:
+    assert detect_authorization_probing(store(), threshold=7) == []
+
+
+def test_brute_force_ignores_denied_non_login_actions() -> None:
+    findings = detect_brute_force(store())
+    assert {finding.actor for finding in findings} == {"bob"}
+
+
 def test_detect_returns_sorted_findings() -> None:
     findings = detect(store())
-    assert len(findings) == 5
+    assert len(findings) == 6
     assert [finding.severity for finding in findings] == [
         "critical",
         "high",
         "high",
         "high",
         "high",
+        "medium",
     ]
     assert [finding.rule_id for finding in findings] == [
         "privileged-after-failures",
@@ -123,7 +145,17 @@ def test_detect_returns_sorted_findings() -> None:
         "data-read-surge",
         "password-spray",
         "new-admin-source",
+        "authorization-probing",
     ]
+
+
+def test_detect_attaches_attack_techniques() -> None:
+    findings = detect(store())
+    techniques = {finding.rule_id: finding.techniques for finding in findings}
+    assert techniques["brute-force"] == ["T1110.001"]
+    assert techniques["password-spray"] == ["T1110.003"]
+    assert techniques["data-read-surge"] == ["T1530"]
+    assert all(finding.techniques for finding in findings)
 
 
 def test_default_rules_are_declared() -> None:
@@ -134,6 +166,7 @@ def test_default_rules_are_declared() -> None:
         "data-read-surge",
         "password-spray",
         "new-admin-source",
+        "authorization-probing",
     }
     assert all(rule.description for rule in rules)
 
@@ -141,21 +174,21 @@ def test_default_rules_are_declared() -> None:
 def test_config_can_disable_a_rule() -> None:
     config = Config(rules={"data-read-surge": RuleSettings(enabled=False)})
     findings = detect(store(), config=config)
-    assert len(findings) == 4
+    assert len(findings) == 5
     assert all(finding.rule_id != "data-read-surge" for finding in findings)
 
 
 def test_config_can_change_rule_parameters() -> None:
     config = Config(rules={"brute-force": RuleSettings(params={"threshold": 7})})
     findings = detect(store(), config=config)
-    assert len(findings) == 4
+    assert len(findings) == 5
     assert all(finding.rule_id != "brute-force" for finding in findings)
 
 
 def test_config_can_suppress_a_finding() -> None:
     config = Config(suppressions=[Suppression(rule_id="data-read-surge", actor="dave")])
     findings = detect(store(), config=config)
-    assert len(findings) == 4
+    assert len(findings) == 5
     assert all(finding.rule_id != "data-read-surge" for finding in findings)
 
 
@@ -191,4 +224,4 @@ def test_example_config_is_valid() -> None:
     validate_config(config)
     assert config.correlation_window_minutes == 120
     findings = detect(store(), config=config)
-    assert len(findings) == 5
+    assert len(findings) == 6

@@ -138,12 +138,17 @@ def test_incident_properties_for_merged_findings() -> None:
 def test_triage_run_properties_and_dict() -> None:
     run = TriageAgent(EventStore.from_jsonl([SAMPLE])).run()
     assert run.run_id.startswith("RUN-")
-    assert len(run.findings) == 5
-    assert len(run.actions) == 10
+    assert len(run.findings) == 6
+    assert len(run.actions) == 12
     payload = run.to_dict()
     assert payload["run_id"] == run.run_id
-    assert payload["event_count"] == 38
-    assert len(payload["incidents"]) == 4
+    assert payload["event_count"] == 45
+    assert len(payload["incidents"]) == 5
+    assert all(
+        finding["techniques"]
+        for incident in payload["incidents"]
+        for finding in incident["findings"]
+    )
 
 
 def test_audit_entry_to_dict() -> None:

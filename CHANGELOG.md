@@ -6,6 +6,36 @@ The format follows Keep a Changelog, and this project uses semantic versioning.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-07
+
+### Added
+
+- `authorization-probing` rule: five or more denied non-login actions for one actor
+  and source address within ten minutes, mapped to ATT&CK T1078. It covers permission
+  probing against APIs, storage, and other resources.
+- ATT&CK technique metadata on every rule and finding, carried through text,
+  markdown, JSON, and HTML reports. `triage-agent rules` also lists each rule's
+  techniques.
+- External audit-head checkpoints: `run --head-out` writes the chain head to a
+  separate file, and `audit verify --head-file` or `--expect-head` compares it. This
+  detects truncation of the final audit entries, which the chain alone cannot catch.
+- Sample events for a denied-access burst by `grace` and a sixth expected finding.
+
+### Changed
+
+- `brute-force` now counts only authentication failures. Denied API or storage
+  actions no longer inflate login-failure counts or create fake brute-force findings.
+- `Event` distinguishes authentication actions from other actions through an
+  `authentication` property.
+- Reports show ATT&CK technique ids next to each finding.
+- The sample corpus is now 45 events, 6 findings, 5 incidents, and 12 actions.
+- 139 tests and 97% branch coverage.
+
+### Fixed
+
+- Authorization denials and authentication failures are no longer conflated by the
+  login-failure rule.
+
 ## [0.2.0] - 2026-12-07
 
 ### Added
@@ -43,8 +73,8 @@ The format follows Keep a Changelog, and this project uses semantic versioning.
 - Three detection rules: `brute-force`, `privileged-after-failures`, and
   `data-read-surge`.
 - Read-only `TriageAgent` that investigates findings and builds capped timelines.
-- `RuleBasedPlanner` behind a narrow `Planner` protocol for future model-backed
-  planners.
+- `RuleBasedPlanner` behind a narrow `Planner` protocol so another planner can be
+  added without changing the runner, reporting, approval, or audit code.
 - Approval policy with selected-action and approve-all modes.
 - Simulated `ActionExecutor` that refuses unapproved actions and never touches a
   real system.
@@ -56,6 +86,7 @@ The format follows Keep a Changelog, and this project uses semantic versioning.
 - Expected-findings file and precision/recall evaluation.
 - 42 tests and GitHub Actions CI on Python 3.11 and 3.12.
 
-[Unreleased]: https://github.com/poppy53l/security-triage-agent/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/poppy53l/security-triage-agent/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/poppy53l/security-triage-agent/releases/tag/v0.3.0
 [0.2.0]: https://github.com/poppy53l/security-triage-agent/releases/tag/v0.2.0
 [0.1.0]: https://github.com/poppy53l/security-triage-agent/releases/tag/v0.1.0

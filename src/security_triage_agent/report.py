@@ -36,6 +36,8 @@ def render_text(run: TriageRun) -> str:
         )
         for finding in incident.findings:
             lines.append(f"  - [{finding.severity.upper()}] {finding.rule_id}: {finding.summary}")
+            if finding.techniques:
+                lines.append(f"      attack: {', '.join(finding.techniques)}")
         lines.append(f"  evidence: {', '.join(incident.evidence)}")
         lines.append("  actions:")
         for action in incident.actions:
@@ -88,12 +90,13 @@ def render_markdown(run: TriageRun) -> str:
         lines.append("")
         lines.append("### Findings")
         lines.append("")
-        lines.append("| Rule | Severity | Summary | Evidence |")
-        lines.append("|---|---|---|---|")
+        lines.append("| Rule | Severity | ATT&CK | Summary | Evidence |")
+        lines.append("|---|---|---|---|---|")
         for finding in incident.findings:
+            techniques = ", ".join(f"`{item}`" for item in finding.techniques)
             lines.append(
-                f"| `{finding.rule_id}` | {finding.severity} | {finding.summary} | "
-                f"{len(finding.evidence)} events |"
+                f"| `{finding.rule_id}` | {finding.severity} | {techniques} | "
+                f"{finding.summary} | {len(finding.evidence)} events |"
             )
         lines.append("")
         lines.append("### Evidence")
@@ -180,6 +183,9 @@ def render_html(run: TriageRun) -> str:
         ".finding{margin:0 0 10px;padding:10px 12px;border-left:3px solid var(--line);"
         "background:rgba(127,127,127,.06);border-radius:0 8px 8px 0}"
         ".finding p{margin:4px 0 0}"
+        ".technique{display:inline-block;margin-left:6px;padding:1px 7px;"
+        "border:1px solid var(--line);border-radius:999px;color:var(--muted);"
+        "font:11px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace}"
         "footer{color:var(--muted);font-size:12px;margin-top:28px}"
         "</style>"
     )
@@ -252,6 +258,8 @@ def _render_incident_html(incident: Incident, escape) -> str:
             f"{escape(finding.severity)}</span> "
             f"<code>{escape(finding.rule_id)}</code>"
         )
+        for technique in finding.techniques:
+            parts.append(f'<span class="technique">{escape(technique)}</span>')
         parts.append(f"<p>{escape(finding.summary)}</p>")
         parts.append(
             f"<p><small>{len(finding.evidence)} cited event(s), first seen "

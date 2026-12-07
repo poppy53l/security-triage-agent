@@ -23,8 +23,8 @@ class ActionSpec:
 class Planner(Protocol):
     """Maps a finding and its timeline to proposed actions.
 
-    A model-backed planner can implement this protocol without changing the
-    runner, reporting, approval, or audit code.
+    Another planner can implement this protocol without changing the runner,
+    reporting, approval, or audit code.
     """
 
     def plan(self, finding: Finding, timeline: list[Event]) -> list[ActionSpec]: ...
@@ -117,6 +117,23 @@ class RuleBasedPlanner:
                     "The account owner should confirm the privileged action and source.",
                     "low",
                     "No system change; notification only",
+                ),
+            ]
+        if finding.rule_id == "authorization-probing":
+            return [
+                ActionSpec(
+                    "notify_owner",
+                    finding.actor,
+                    "Repeated denied actions may indicate permission probing or a broken client.",
+                    "low",
+                    "No system change; notification only",
+                ),
+                ActionSpec(
+                    "review_permissions",
+                    finding.actor,
+                    "Confirm the account needs these permissions or the activity is malicious.",
+                    "low",
+                    "No system change; access review only",
                 ),
             ]
         return [

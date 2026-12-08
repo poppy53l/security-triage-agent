@@ -1,5 +1,7 @@
 # Security Triage Agent
 
+[![CI](https://github.com/poppy53l/security-triage-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/poppy53l/security-triage-agent/actions/workflows/ci.yml)
+
 A local, read-only security triage agent. It reads authentication and cloud
 activity logs, correlates related findings into incidents, cites the events behind
 each claim, and proposes response actions. Nothing executes without explicit
@@ -400,6 +402,10 @@ triage-agent audit verify audit/run.jsonl --head-file audit/run.head
 
 Quality baseline for v0.4.0: 156 tests, 97% branch coverage, CI on Python 3.11 and
 3.12. The sample corpus evaluates to precision 1.00 and recall 1.00.
+
+## Security policy
+
+See [SECURITY.md](SECURITY.md) for private vulnerability reporting and scope.
 
 ## License
 

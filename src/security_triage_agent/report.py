@@ -3,8 +3,12 @@ from __future__ import annotations
 import html
 import json
 from collections import Counter
+from typing import TYPE_CHECKING
 
 from security_triage_agent.models import Incident, TriageRun
+
+if TYPE_CHECKING:
+    from security_triage_agent.investigate import Investigation
 
 
 def _counts(run: TriageRun) -> tuple[int, int, int]:
@@ -126,6 +130,84 @@ def render_markdown(run: TriageRun) -> str:
 
 def render_json(run: TriageRun) -> str:
     return json.dumps(run.to_dict(), indent=2, ensure_ascii=False)
+
+
+def render_investigation_text(investigation: Investigation) -> str:
+    kind = investigation.kind.replace("_", " ")
+    lines: list[str] = []
+    lines.append(f"investigation: {kind} {investigation.value}")
+    lines.append(f"events: {len(investigation.events)}")
+    lines.append(f"findings: {len(investigation.findings)}")
+    lines.append(f"incidents: {len(investigation.incidents)}")
+    lines.append(f"actions: {len(investigation.actions)} proposed (none executed)")
+    if investigation.techniques:
+        lines.append(f"attack: {', '.join(investigation.techniques)}")
+    lines.append("")
+
+    if not investigation.events and not investigation.findings:
+        lines.append("no events or findings matched this selector")
+        return "\n".join(lines)
+
+    if investigation.incidents:
+        lines.append("incidents:")
+        for incident in investigation.incidents:
+            lines.append(f"  {incident.incident_id} [{incident.severity.upper()}] {incident.title}")
+            lines.append(f"    rules: {', '.join(incident.rule_ids)}")
+            lines.append(
+                f"    window: {incident.first_seen.isoformat()} -> {incident.last_seen.isoformat()}"
+            )
+        lines.append("")
+
+    if investigation.findings:
+        lines.append("findings:")
+        for finding in investigation.findings:
+            lines.append(f"  [{finding.severity.upper()}] {finding.rule_id}: {finding.summary}")
+            if finding.techniques:
+                lines.append(f"    attack: {', '.join(finding.techniques)}")
+            lines.append(f"    evidence: {', '.join(finding.evidence)}")
+        lines.append("")
+
+    if investigation.actions:
+        lines.append("actions:")
+        for action in investigation.actions:
+            lines.append(
+                f"  {action.action_id} {action.kind:<24} {action.target:<22} "
+                f"risk={action.risk:<8} status={action.status}"
+            )
+            lines.append(f"    reason: {action.reason}")
+            lines.append(f"    blast radius: {action.blast_radius}")
+        lines.append("")
+
+    if investigation.events:
+        lines.append("events:")
+        for event in investigation.events:
+            line = (
+                f"  {event.timestamp.isoformat()}  {event.event_id}  "
+                f"{event.actor}  {event.action}  {event.outcome}  {event.source_ip}"
+            )
+            lines.append(line)
+            if event.resource:
+                lines.append(f"    resource: {event.resource}")
+        lines.append("")
+
+    actors = investigation.related("actor")
+    if actors:
+        lines.append("related actors:")
+        for name, count in actors:
+            lines.append(f"  {name}: {count}")
+        lines.append("")
+    sources = investigation.related("source_ip")
+    if sources:
+        lines.append("related sources:")
+        for name, count in sources:
+            lines.append(f"  {name}: {count}")
+        lines.append("")
+
+    return "\n".join(lines).rstrip()
+
+
+def render_investigation_json(investigation: Investigation) -> str:
+    return json.dumps(investigation.to_dict(), indent=2, ensure_ascii=False)
 
 
 def render_html(run: TriageRun) -> str:

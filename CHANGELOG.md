@@ -6,6 +6,30 @@ The format follows Keep a Changelog, and this project uses semantic versioning.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-08
+
+### Added
+
+- `triage-agent investigate EVENTS --actor|--ip|--rule|--event`: a focused,
+  read-only view of one selector. It re-runs detection in memory and returns the
+  selector's events, findings, incidents, proposed actions, ATT&CK techniques,
+  related actors, and related sources.
+- Text and JSON investigation output, plus `--output` to write either to a file.
+- `investigate` attributes findings through a direct match or through a cited
+  evidence event, so a password-spray victim is connected to the spray finding
+  even though the finding names the synthetic actor `multiple`.
+- `src/security_triage_agent/investigate.py` and `tests/test_investigate.py`.
+
+### Changed
+
+- Exactly one selector is required. The CLI rejects zero or several selectors,
+  and the library raises `InvestigationError` for the same cases.
+- A rule investigation expands its cited evidence ids into full events, so the
+  result is self-contained rather than a list of dangling ids.
+- Investigate never writes an audit entry, never applies approvals, and never
+  executes an action; action status is always `proposed`.
+- Test suite is now 156 tests at 97% branch coverage.
+
 ## [0.3.0] - 2026-12-07
 
 ### Added

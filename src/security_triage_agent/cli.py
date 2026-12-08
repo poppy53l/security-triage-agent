@@ -8,9 +8,12 @@ from pathlib import Path
 from security_triage_agent import __version__
 from security_triage_agent.agent import TriageAgent
 from security_triage_agent.config import ConfigError, load_config
+from security_triage_agent.investigate import InvestigationError, investigate
 from security_triage_agent.policy import AuditLog, apply_approvals, verify_audit
 from security_triage_agent.report import (
     render_html,
+    render_investigation_json,
+    render_investigation_text,
     render_json,
     render_markdown,
     render_text,
@@ -81,6 +84,34 @@ def build_parser() -> argparse.ArgumentParser:
     eval_cmd.add_argument("expected", help="JSON file with expected findings")
     eval_cmd.add_argument("--config", default=None, help="TOML configuration file")
 
+    investigate_cmd = sub.add_parser(
+        "investigate",
+        help="Focus on one actor, source address, rule, or event",
+    )
+    investigate_cmd.add_argument("events", nargs="+", help="One or more JSONL event files")
+    selectors = investigate_cmd.add_mutually_exclusive_group(required=True)
+    selectors.add_argument("--actor", default=None, help="Actor to investigate")
+    selectors.add_argument(
+        "--ip",
+        dest="source_ip",
+        default=None,
+        help="Source address to investigate",
+    )
+    selectors.add_argument("--rule", default=None, help="Detection rule id to investigate")
+    selectors.add_argument("--event", default=None, help="Event id to investigate")
+    investigate_cmd.add_argument(
+        "--format",
+        choices=["text", "json"],
+        default="text",
+        help="Output format (default: text)",
+    )
+    investigate_cmd.add_argument("--config", default=None, help="TOML configuration file")
+    investigate_cmd.add_argument(
+        "--output",
+        default=None,
+        help="Write the investigation to this path instead of stdout",
+    )
+
     audit_cmd = sub.add_parser("audit", help="Inspect audit logs")
     audit_sub = audit_cmd.add_subparsers(dest="audit_command", required=True)
     verify_cmd = audit_sub.add_parser("verify", help="Verify an audit hash chain")
@@ -110,9 +141,11 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_rules(args)
         if args.command == "eval":
             return _cmd_eval(args)
+        if args.command == "investigate":
+            return _cmd_investigate(args)
         if args.command == "audit":
             return _cmd_audit(args)
-    except (EventStoreError, ConfigError) as exc:
+    except (EventStoreError, ConfigError, InvestigationError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     except FileNotFoundError as exc:
@@ -288,6 +321,32 @@ def _cmd_eval(args: argparse.Namespace) -> int:
     for item in sorted(false_negative):
         print(f"  false negative: {item}")
     return 0 if not false_positive and not false_negative else 1
+
+
+def _cmd_investigate(args: argparse.Namespace) -> int:
+    config = load_config(args.config)
+    validate_config(config)
+    store = EventStore.from_jsonl(args.events)
+    investigation = investigate(
+        store,
+        actor=args.actor,
+        source_ip=args.source_ip,
+        rule=args.rule,
+        event=args.event,
+        config=config,
+    )
+    if args.format == "json":
+        text = render_investigation_json(investigation)
+    else:
+        text = render_investigation_text(investigation)
+    if args.output:
+        output_path = Path(args.output)
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_text(text + "\n", encoding="utf-8")
+        print(f"investigation: {output_path}", file=sys.stderr)
+    else:
+        print(text)
+    return 0
 
 
 def _cmd_audit(args: argparse.Namespace) -> int:

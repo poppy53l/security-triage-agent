@@ -106,6 +106,23 @@ once.
 The agent only receives an `EventStore`. It has no executor, no shell, and no
 network client.
 
+### `investigate`
+
+`investigate` answers a selector question rather than an incident question. It
+takes exactly one of an actor, source address, rule id, or event id, re-runs
+detection and correlation in memory, and returns the matching events, findings,
+incidents, actions, techniques, and related entities.
+
+Findings are attributed to a selector through a direct match (actor, address, or
+rule) or through a cited evidence event. The evidence path is what connects a
+password-spray victim to the spray finding: the finding names the source address
+and the synthetic actor `multiple`, while the victim appears only in the cited
+login events.
+
+A rule selector expands the finding's evidence ids into full events. The result is
+read-only: no audit entry, no approval, no execution. This keeps a pivot cheap
+and safe to run while an analyst is still deciding what happened.
+
 ### `Planner`
 
 `RuleBasedPlanner` maps a rule id to a small set of actions. Each action includes a
@@ -196,6 +213,9 @@ system.
 - Every audit entry commits to the previous one.
 - Every finding carries at least one ATT&CK technique id.
 - Authentication and authorization failures are counted by different rules.
+- An investigation selects exactly one of actor, address, rule, or event.
+- An investigation is read-only: it cannot approve, execute, or write audit
+  entries.
 
 ## Failure modes considered
 
@@ -214,6 +234,9 @@ system.
 | Audit edited after the fact | hash chain verification |
 | Audit truncated after the fact | external head checkpoint |
 | Permission denials counted as login failures | authentication-only brute-force |
+| Ambiguous investigation selector | exactly one is required; zero or several is an error |
+| Spray victim hidden behind a synthetic actor | findings matched through cited evidence |
+| Investigation mistaken for response | no approval or execution path is reachable |
 | Report mistaken for action | status is printed on every action |
 | HTML report injection | all report values are HTML-escaped |
 

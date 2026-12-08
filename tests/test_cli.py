@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from security_triage_agent.cli import main
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -345,3 +347,57 @@ def test_cli_bad_config(tmp_path: Path, capsys) -> None:
     err = capsys.readouterr().err
     assert code == 2
     assert "unknown top-level" in err
+
+
+def test_cli_investigate_actor_text(capsys) -> None:
+    code = main(["investigate", SAMPLE, "--actor", "bob"])
+    out = capsys.readouterr().out
+    assert code == 0
+    assert out.startswith("investigation: actor bob")
+    assert "findings: 2" in out
+    assert "INC-001 [CRITICAL]" in out
+    assert "ACT-001" in out
+
+
+def test_cli_investigate_json(capsys) -> None:
+    code = main(["investigate", SAMPLE, "--ip", "198.51.100.23", "--format", "json"])
+    payload = json.loads(capsys.readouterr().out)
+    assert code == 0
+    assert payload["selector"] == {"kind": "source_ip", "value": "198.51.100.23"}
+    assert payload["summary"]["incidents"] == 1
+
+
+def test_cli_investigate_output_file(tmp_path: Path, capsys) -> None:
+    output = tmp_path / "reports" / "investigation.txt"
+    code = main(
+        [
+            "investigate",
+            SAMPLE,
+            "--rule",
+            "password-spray",
+            "--output",
+            str(output),
+        ]
+    )
+    captured = capsys.readouterr()
+    assert code == 0
+    assert captured.out == ""
+    assert "investigation:" in captured.err
+    assert output.read_text(encoding="utf-8").startswith("investigation: rule password-spray")
+
+
+def test_cli_investigate_unknown_event(capsys) -> None:
+    code = main(["investigate", SAMPLE, "--event", "evt-9999"])
+    err = capsys.readouterr().err
+    assert code == 2
+    assert "event not found" in err
+
+
+def test_cli_investigate_requires_exactly_one_selector(capsys) -> None:
+    with pytest.raises(SystemExit):
+        main(["investigate", SAMPLE])
+    assert "one of the arguments" in capsys.readouterr().err
+
+    with pytest.raises(SystemExit):
+        main(["investigate", SAMPLE, "--actor", "bob", "--rule", "brute-force"])
+    assert "not allowed with" in capsys.readouterr().err

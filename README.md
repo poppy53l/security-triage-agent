@@ -38,7 +38,9 @@ This project makes that step explicit and auditable:
 - unapproved actions stay pending;
 - every decision and simulated execution is written to a hash-chained JSONL audit
   log that can be verified offline;
-- reports are available as text, markdown, JSON, and a self-contained HTML file.
+- reports are available as text, markdown, JSON, and a self-contained HTML file;
+- `investigate` pivots from one actor, address, rule, or event to the findings,
+  incidents, actions, and ATT&CK techniques connected to it.
 
 ## What it detects
 
@@ -111,6 +113,12 @@ triage-agent run data/sample_events.jsonl --format markdown
 triage-agent run data/sample_events.jsonl --format html --output report.html
 triage-agent run data/sample_events.jsonl --approve-all
 triage-agent run data/sample_events.jsonl --audit-out audit/run.jsonl --head-out audit/run.head
+
+# Focus on one actor, address, rule, or event
+triage-agent investigate data/sample_events.jsonl --actor bob
+triage-agent investigate data/sample_events.jsonl --ip 198.51.100.77
+triage-agent investigate data/sample_events.jsonl --rule password-spray
+triage-agent investigate data/sample_events.jsonl --event evt-0017 --format json
 ```
 
 Compare detections against the expected sample findings:
@@ -136,6 +144,65 @@ per-rule:
   password-spray                      1        1   1   0   0
   privileged-after-failures           1        1   1   0   0
 ```
+
+## Investigating a selector
+
+A run report is organised by incident. An analyst often starts from the other
+direction: one account, one address, one rule, or one event. `investigate` re-runs
+detection in memory and returns everything connected to that selector.
+
+```text
+$ triage-agent investigate data/sample_events.jsonl --actor bob
+investigation: actor bob
+events: 9
+findings: 2
+incidents: 1
+actions: 4 proposed (none executed)
+attack: T1078, T1110.001
+
+incidents:
+  INC-001 [CRITICAL] Possible account compromise leading to privilege use
+    rules: brute-force, privileged-after-failures
+    window: 2026-12-01T02:10:00+00:00 -> 2026-12-01T02:15:00+00:00
+
+findings:
+  [CRITICAL] privileged-after-failures: bob performed iam:CreateAccessKey ...
+    attack: T1078
+    evidence: evt-0010, evt-0011, evt-0012, evt-0013, evt-0014, evt-0015, evt-0017
+  [HIGH] brute-force: 6 failed logins for bob from 198.51.100.23 in 3 minute(s).
+    attack: T1110.001
+    evidence: evt-0010, evt-0011, evt-0012, evt-0013, evt-0014, evt-0015, evt-0016
+
+actions:
+  ACT-001 disable_account          bob                    risk=critical status=proposed
+    reason: Privileged action followed a cluster of authentication failures.
+    blast radius: One account and its active sessions: bob
+  ...
+```
+
+Selectors:
+
+| Selector | What it returns |
+|---|---|
+| `--actor NAME` | the actor's events, plus findings and incidents that name or cite the actor |
+| `--ip ADDRESS` | the address's events, plus findings and incidents from or citing it |
+| `--rule RULE_ID` | the findings for that rule, with the evidence events they cite |
+| `--event EVENT_ID` | the event, plus every finding and incident that cites it |
+
+Exactly one selector is required; the CLI rejects zero or several. Findings are
+attributed through two paths: a direct match on actor, address, or rule, or
+membership of a cited evidence event. The second path matters for password spray:
+the finding names the source address and the synthetic actor `multiple`, so a
+targeted account is still connected to the incident through its own failed-login
+event.
+
+`investigate` is read-only. It runs the same detection and correlation as `run`,
+but it does not write an audit file, does not apply approvals, and cannot execute
+an action. Action status is always `proposed`.
+
+`--format json` returns the same structure for downstream use: selector, summary,
+events, findings, incident summaries, actions, ATT&CK techniques, related actors,
+and related sources. Use `--output PATH` to write the result to a file.
 
 ## Approval model
 
@@ -255,7 +322,8 @@ with a timezone.
 - `json` - machine-readable run, incidents, timelines, and actions
 - `html` - self-contained report with inline CSS, no external assets
 
-Use `--output PATH` with any format to write a file instead of stdout.
+`investigate` supports `text` and `json`. Use `--output PATH` with any format to
+write a file instead of stdout.
 
 ## Project layout
 
@@ -272,6 +340,7 @@ security-triage-agent/
 │   ├── agent.py       correlation, investigation, response planning
 │   ├── cli.py         command-line interface
 │   ├── config.py      TOML configuration and suppressions
+│   ├── investigate.py focused actor, address, rule, or event view
 │   ├── models.py      events, findings, actions, incidents, audit entries
 │   ├── policy.py      approvals, critical guard, simulated executor, audit chain
 │   ├── report.py      text, markdown, JSON, and HTML rendering
@@ -312,6 +381,8 @@ security-triage-agent/
   and supplied to `audit verify`; the chain alone cannot prove it saw every entry.
 - ATT&CK mappings are rule-level, not per-event. They label the behaviour a rule
   covers, not a confirmed adversary technique.
+- `investigate` uses exact selectors. It does not do substring, wildcard, or fuzzy
+  matching, and it does not expand a selector through shared infrastructure.
 - Timestamps are assumed to be ISO 8601 and timezone-aware.
 
 ## Development
@@ -321,12 +392,13 @@ ruff check .
 ruff format --check .
 pytest --cov=security_triage_agent --cov-branch
 triage-agent eval data/sample_events.jsonl data/expected_findings.json
+triage-agent investigate data/sample_events.jsonl --actor bob
 triage-agent run data/sample_events.jsonl --format html --output report.html
 triage-agent run data/sample_events.jsonl --audit-out audit/run.jsonl --head-out audit/run.head
 triage-agent audit verify audit/run.jsonl --head-file audit/run.head
 ```
 
-Quality baseline for v0.3.0: 139 tests, 97% branch coverage, CI on Python 3.11 and
+Quality baseline for v0.4.0: 156 tests, 97% branch coverage, CI on Python 3.11 and
 3.12. The sample corpus evaluates to precision 1.00 and recall 1.00.
 
 ## License

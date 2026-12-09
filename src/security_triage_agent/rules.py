@@ -245,7 +245,8 @@ def detect_new_admin_source(store: EventStore) -> list[Finding]:
         known_ips = {prior.source_ip for prior in prior_logins}
         if not known_ips or event.source_ip in known_ips:
             continue
-        evidence = [prior.event_id for prior in prior_logins[-3:]] + [event.event_id]
+        cited = prior_logins[-3:]
+        evidence = [prior.event_id for prior in cited] + [event.event_id]
         findings.append(
             Finding(
                 rule_id="new-admin-source",
@@ -259,7 +260,7 @@ def detect_new_admin_source(store: EventStore) -> list[Finding]:
                     f"{event.actor} performed {event.action} from {event.source_ip}, "
                     f"which has not been used for a successful login before."
                 ),
-                first_seen=prior_logins[-1].timestamp,
+                first_seen=cited[0].timestamp,
                 last_seen=event.timestamp,
             )
         )

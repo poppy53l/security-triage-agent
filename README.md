@@ -371,6 +371,8 @@ security-triage-agent/
   reporting.
 - **Logs are data, not instructions.** Detection and reporting never interpret log
   text as a command.
+- **Terminal output is escaped.** Control characters from log data are shown as
+  `\xNN`, so an ANSI or OSC sequence cannot drive the terminal.
 
 ## Limitations
 
@@ -404,7 +406,7 @@ triage-agent run data/sample_events.jsonl --audit-out audit/run.jsonl --head-out
 triage-agent audit verify audit/run.jsonl --head-file audit/run.head
 ```
 
-Quality baseline for v0.4.1: 166 tests, 97% branch coverage, CI on Python 3.11 and
+Quality baseline for v0.4.2: 172 tests, 97% branch coverage, CI on Python 3.11 and
 3.12. The sample corpus evaluates to precision 1.00 and recall 1.00.
 
 ## Security policy

@@ -6,6 +6,24 @@ The format follows Keep a Changelog, and this project uses semantic versioning.
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-09
+
+### Fixed
+
+- Text, markdown, and investigation output escape control characters from log
+  data. An actor, target, summary, or event field containing ANSI or OSC
+  sequences is shown as `\xNN` instead of being interpreted by the terminal.
+- `eval` validates the expected-findings file: invalid JSON, a non-list top
+  level, a non-object entry, and a missing `rule_id`, `actor`, or `source_ip`
+  now produce an explicit error and exit code 2 instead of a traceback.
+- `new-admin-source` reports `first_seen` as the timestamp of the first cited
+  evidence event. It previously used the latest prior login, which could be
+  later than the evidence the finding cited.
+
+### Changed
+
+- Test suite is now 172 tests at 97% branch coverage.
+
 ## [0.4.1] - 2026-12-09
 
 ### Fixed

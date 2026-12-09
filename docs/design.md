@@ -241,6 +241,8 @@ system.
 | Investigation mistaken for response | no approval or execution path is reachable |
 | Report mistaken for action | status is printed on every action |
 | HTML report injection | all report values are HTML-escaped |
+| Terminal control sequences in log data | output escapes control characters |
+| Malformed expected-findings file | explicit error, non-zero exit |
 
 ## What changes for real execution
 

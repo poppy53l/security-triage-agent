@@ -110,6 +110,35 @@ def test_new_admin_source_ignores_known_addresses() -> None:
     assert {finding.actor for finding in findings} == {"frank"}
 
 
+def test_new_admin_source_first_seen_is_the_first_cited_event() -> None:
+    start = datetime(2026, 12, 1, 2, 0, tzinfo=UTC)
+    events = [
+        Event(
+            event_id=f"login-{index}",
+            timestamp=start + timedelta(minutes=index),
+            actor="frank",
+            action="auth:login",
+            outcome="success",
+            source_ip=f"10.0.0.{index}",
+        )
+        for index in range(4)
+    ]
+    events.append(
+        Event(
+            "admin-1",
+            start + timedelta(minutes=10),
+            "frank",
+            "iam:CreateAccessKey",
+            "success",
+            "203.0.113.66",
+        )
+    )
+    finding = detect_new_admin_source(EventStore(events))[0]
+
+    assert finding.evidence == ["login-1", "login-2", "login-3", "admin-1"]
+    assert finding.first_seen == start + timedelta(minutes=1)
+
+
 def test_authorization_probing_detects_grace() -> None:
     findings = detect_authorization_probing(store())
     assert len(findings) == 1

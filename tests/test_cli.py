@@ -230,6 +230,34 @@ def test_cli_eval_invalid_expected_shape(tmp_path: Path, capsys) -> None:
     assert "JSON list" in err
 
 
+def test_cli_eval_invalid_expected_json(tmp_path: Path, capsys) -> None:
+    expected = tmp_path / "expected.json"
+    expected.write_text("not json", encoding="utf-8")
+    code = main(["eval", SAMPLE, str(expected)])
+    err = capsys.readouterr().err
+    assert code == 2
+    assert "invalid JSON" in err
+
+
+def test_cli_eval_expected_entry_needs_fields(tmp_path: Path, capsys) -> None:
+    expected = tmp_path / "expected.json"
+    expected.write_text('[{"rule_id": "brute-force"}]', encoding="utf-8")
+    code = main(["eval", SAMPLE, str(expected)])
+    err = capsys.readouterr().err
+    assert code == 2
+    assert "missing field" in err
+    assert "actor" in err
+
+
+def test_cli_eval_expected_entry_must_be_object(tmp_path: Path, capsys) -> None:
+    expected = tmp_path / "expected.json"
+    expected.write_text('["brute-force"]', encoding="utf-8")
+    code = main(["eval", SAMPLE, str(expected)])
+    err = capsys.readouterr().err
+    assert code == 2
+    assert "must be a JSON object" in err
+
+
 def test_cli_eval_with_config(tmp_path: Path, capsys) -> None:
     config = config_path(tmp_path, "[rules.data-read-surge]\nenabled = false\n")
     code = main(["eval", SAMPLE, EXPECTED, "--config", str(config)])

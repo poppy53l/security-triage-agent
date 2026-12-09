@@ -282,14 +282,27 @@ def _cmd_eval(args: argparse.Namespace) -> int:
     store = EventStore.from_jsonl([args.events])
     actual_list = detect(store, config=config)
     actual = {(finding.rule_id, finding.actor, finding.source_ip) for finding in actual_list}
-    expected_payload = json.loads(Path(args.expected).read_text(encoding="utf-8"))
+    try:
+        expected_payload = json.loads(Path(args.expected).read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        print(f"error: invalid JSON in expected file: {exc}", file=sys.stderr)
+        return 2
     if not isinstance(expected_payload, list):
         print("error: expected file must contain a JSON list", file=sys.stderr)
         return 2
-    expected = {
-        (str(item["rule_id"]), str(item["actor"]), str(item["source_ip"]))
-        for item in expected_payload
-    }
+    expected: set[tuple[str, str, str]] = set()
+    for index, item in enumerate(expected_payload, start=1):
+        if not isinstance(item, dict):
+            print(f"error: expected[{index}] must be a JSON object", file=sys.stderr)
+            return 2
+        missing = [key for key in ("rule_id", "actor", "source_ip") if key not in item]
+        if missing:
+            print(
+                f"error: expected[{index}] is missing field(s): {', '.join(missing)}",
+                file=sys.stderr,
+            )
+            return 2
+        expected.add((str(item["rule_id"]), str(item["actor"]), str(item["source_ip"])))
 
     true_positive = actual & expected
     false_positive = actual - expected

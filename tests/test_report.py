@@ -5,9 +5,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from security_triage_agent.agent import TriageAgent
+from security_triage_agent.investigate import investigate
 from security_triage_agent.models import TriageRun
 from security_triage_agent.report import (
     render_html,
+    render_investigation_text,
     render_json,
     render_markdown,
     render_text,
@@ -99,6 +101,29 @@ def test_render_html_escapes_untrusted_text() -> None:
     output = render_html(triage_run)
     assert "<script>alert(1)</script>" not in output
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in output
+
+
+def test_terminal_output_escapes_control_characters() -> None:
+    triage_run = run()
+    finding = triage_run.incidents[0].findings[0]
+    finding.actor = "\x1b[31mevil\x07"
+    finding.summary = "bad\x1b]8;;http://example\x07link\x9b"
+
+    for output in (render_text(triage_run), render_markdown(triage_run)):
+        assert "\x1b" not in output
+        assert "\x07" not in output
+        assert "\x9b" not in output
+        assert "\\x1b" in output
+
+
+def test_investigation_text_escapes_control_characters() -> None:
+    result = investigate(EventStore.from_jsonl([SAMPLE]), actor="bob")
+    result.events[0].actor = "\x1b[31mbob"
+    result.findings[0].summary = "bad\x1b"
+
+    output = render_investigation_text(result)
+    assert "\x1b" not in output
+    assert "\\x1b" in output
 
 
 def test_render_html_empty_run() -> None:

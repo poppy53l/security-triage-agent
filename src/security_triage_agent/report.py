@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import html
 import json
+import re
 from collections import Counter
 from typing import TYPE_CHECKING
 
@@ -9,6 +10,19 @@ from security_triage_agent.models import Incident, TriageRun
 
 if TYPE_CHECKING:
     from security_triage_agent.investigate import Investigation
+
+_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+
+
+def _scrub(text: str) -> str:
+    """Escape control characters so log data cannot drive a terminal.
+
+    Newline and tab are kept because the text renderers use them for layout.
+    Everything else, including ANSI escape and OSC sequences, is shown as a
+    literal ``\\xNN`` instead of being interpreted.
+    """
+
+    return _CONTROL.sub(lambda match: f"\\x{ord(match.group()):02x}", text)
 
 
 def _counts(run: TriageRun) -> tuple[int, int, int]:
@@ -51,7 +65,7 @@ def render_text(run: TriageRun) -> str:
             )
             lines.append(f"      blast radius: {action.blast_radius}")
         lines.append("")
-    return "\n".join(lines).rstrip()
+    return _scrub("\n".join(lines).rstrip())
 
 
 def render_markdown(run: TriageRun) -> str:
@@ -69,7 +83,7 @@ def render_markdown(run: TriageRun) -> str:
     lines.append("")
     if not run.incidents:
         lines.append("No findings.")
-        return "\n".join(lines)
+        return _scrub("\n".join(lines))
 
     lines.append("## Summary")
     lines.append("")
@@ -125,7 +139,7 @@ def render_markdown(run: TriageRun) -> str:
                 f"{action.risk} | {action.blast_radius} | {action.status} |"
             )
         lines.append("")
-    return "\n".join(lines).rstrip()
+    return _scrub("\n".join(lines).rstrip())
 
 
 def render_json(run: TriageRun) -> str:
@@ -146,7 +160,7 @@ def render_investigation_text(investigation: Investigation) -> str:
 
     if not investigation.events and not investigation.findings:
         lines.append("no events or findings matched this selector")
-        return "\n".join(lines)
+        return _scrub("\n".join(lines))
 
     if investigation.incidents:
         lines.append("incidents:")
@@ -203,7 +217,7 @@ def render_investigation_text(investigation: Investigation) -> str:
             lines.append(f"  {name}: {count}")
         lines.append("")
 
-    return "\n".join(lines).rstrip()
+    return _scrub("\n".join(lines).rstrip())
 
 
 def render_investigation_json(investigation: Investigation) -> str:

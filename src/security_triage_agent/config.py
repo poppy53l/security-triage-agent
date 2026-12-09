@@ -96,7 +96,9 @@ def _parse_config(data: dict[str, Any], path: Path) -> Config:
     correlation = data.get("correlation", {})
     if not isinstance(correlation, dict):
         raise ConfigError(f"correlation must be a table in {path}")
-    window = int(correlation.get("window_minutes", 120))
+    window = correlation.get("window_minutes", 120)
+    if isinstance(window, bool) or not isinstance(window, int):
+        raise ConfigError(f"correlation.window_minutes must be an integer in {path}")
     if window <= 0:
         raise ConfigError("correlation.window_minutes must be positive")
 
@@ -107,7 +109,9 @@ def _parse_config(data: dict[str, Any], path: Path) -> Config:
     for rule_id, raw in raw_rules.items():
         if not isinstance(raw, dict):
             raise ConfigError(f"rules.{rule_id} must be a table in {path}")
-        enabled = bool(raw.get("enabled", True))
+        enabled = raw.get("enabled", True)
+        if not isinstance(enabled, bool):
+            raise ConfigError(f"rules.{rule_id}.enabled must be a boolean in {path}")
         params = {key: value for key, value in raw.items() if key != "enabled"}
         for key, value in params.items():
             if not isinstance(value, int | float | str):

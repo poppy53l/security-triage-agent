@@ -107,6 +107,19 @@ def test_event_from_dict_requires_fields() -> None:
         Event.from_dict({"event_id": "evt-1"})
 
 
+def test_event_from_dict_requires_a_timezone() -> None:
+    payload = {
+        "event_id": "evt-1",
+        "timestamp": "2026-12-01T00:00:00",
+        "actor": "alice",
+        "action": "auth:login",
+        "outcome": "success",
+        "source_ip": "10.0.0.5",
+    }
+    with pytest.raises(ValueError, match="timezone"):
+        Event.from_dict(payload)
+
+
 def test_finding_severity_rank_and_dict() -> None:
     assert finding(severity="critical").severity_rank == 4
     assert finding(severity="low").severity_rank == 1

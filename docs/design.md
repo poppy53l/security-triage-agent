@@ -63,16 +63,17 @@ Six rules ship by default:
 | Rule | ATT&CK | Logic |
 |---|---|---|
 | `brute-force` | T1110.001 | failed logins for one account from one source |
-| `privileged-after-failures` | T1078 | privileged success after recent failures |
+| `privileged-after-failures` | T1078 | privileged success after recent login failures |
 | `data-read-surge` | T1530 | read burst by one actor |
-| `password-spray` | T1110.003 | failures across many accounts from one source |
+| `password-spray` | T1110.003 | failed logins across many accounts from one source |
 | `new-admin-source` | T1078 | privileged action from an unseen source |
 | `authorization-probing` | T1078 | repeated denied non-login actions from one source |
 
-`brute-force` counts only authentication failures. `authorization-probing` handles
-denied non-login actions such as API or storage calls. Keeping them separate means a
-client hammering resources it cannot read does not look like a login attack, and a
-real login attack is not diluted by permission errors.
+`brute-force`, `password-spray`, and `privileged-after-failures` count only
+authentication failures. `authorization-probing` handles denied non-login actions
+such as API or storage calls. Keeping them separate means a client hammering
+resources it cannot read does not look like a login attack, and a real login
+attack is not diluted by permission errors.
 
 Findings are deduplicated by `(rule_id, actor, source_ip)`. Suppressions are applied
 after deduplication, so a suppression removes the merged finding, not one window of
@@ -233,7 +234,8 @@ system.
 | Accidental execution | executor requires `approved` status and is simulated |
 | Audit edited after the fact | hash chain verification |
 | Audit truncated after the fact | external head checkpoint |
-| Permission denials counted as login failures | authentication-only brute-force |
+| Permission denials counted as login failures | authentication-only login rules |
+| Duplicate event ids making evidence ambiguous | rejected at load time |
 | Ambiguous investigation selector | exactly one is required; zero or several is an error |
 | Spray victim hidden behind a synthetic actor | findings matched through cited evidence |
 | Investigation mistaken for response | no approval or execution path is reachable |

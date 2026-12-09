@@ -88,9 +88,12 @@ class Event:
         missing = [key for key in required if not data.get(key)]
         if missing:
             raise ValueError(f"event missing required field(s): {', '.join(missing)}")
+        timestamp = datetime.fromisoformat(str(data["timestamp"]))
+        if timestamp.tzinfo is None or timestamp.utcoffset() is None:
+            raise ValueError("timestamp must include a timezone")
         return cls(
             event_id=str(data["event_id"]),
-            timestamp=datetime.fromisoformat(str(data["timestamp"])),
+            timestamp=timestamp,
             actor=str(data["actor"]),
             action=str(data["action"]),
             outcome=str(data["outcome"]),

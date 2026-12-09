@@ -126,7 +126,9 @@ def detect_privileged_after_failures(
         failures = [
             failure
             for failure in store.by_actor(event.actor)
-            if failure.failed and since <= failure.timestamp <= event.timestamp
+            if failure.failed
+            and failure.authentication
+            and since <= failure.timestamp <= event.timestamp
         ]
         if len(failures) < threshold:
             continue
@@ -197,7 +199,7 @@ def detect_password_spray(
     findings: list[Finding] = []
     by_ip: dict[str, list[Event]] = {}
     for event in store.all():
-        if event.failed:
+        if event.failed and event.authentication:
             by_ip.setdefault(event.source_ip, []).append(event)
 
     for source_ip, failures in by_ip.items():
@@ -394,11 +396,18 @@ def validate_config(config: Config, rules: list[Rule] | None = None) -> None:
     if unknown_rules:
         raise ConfigError(f"config references unknown rule(s): {', '.join(unknown_rules)}")
     for rule_id, settings in config.rules.items():
-        unknown_params = sorted(set(settings.params) - set(by_id[rule_id].defaults))
+        defaults = by_id[rule_id].defaults
+        unknown_params = sorted(set(settings.params) - set(defaults))
         if unknown_params:
             raise ConfigError(
                 f"config for {rule_id} has unknown parameter(s): {', '.join(unknown_params)}"
             )
+        for key, value in settings.params.items():
+            if isinstance(defaults[key], int):
+                if isinstance(value, bool) or not isinstance(value, int):
+                    raise ConfigError(f"config for {rule_id} parameter {key} must be an integer")
+                if value <= 0:
+                    raise ConfigError(f"config for {rule_id} parameter {key} must be positive")
     for suppression in config.suppressions:
         if suppression.rule_id not in by_id:
             raise ConfigError(f"suppression references unknown rule: {suppression.rule_id}")

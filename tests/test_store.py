@@ -105,6 +105,23 @@ def test_empty_file_raises(tmp_path: Path) -> None:
         EventStore.from_jsonl([path])
 
 
+def test_duplicate_event_ids_are_rejected(tmp_path: Path) -> None:
+    first = tmp_path / "one.jsonl"
+    second = tmp_path / "two.jsonl"
+    event = {
+        "event_id": "evt-1",
+        "timestamp": "2026-12-01T00:00:00+00:00",
+        "actor": "a",
+        "action": "auth:login",
+        "outcome": "success",
+        "source_ip": "10.0.0.1",
+    }
+    first.write_text(json.dumps(event) + "\n", encoding="utf-8")
+    second.write_text(json.dumps(event) + "\n", encoding="utf-8")
+    with pytest.raises(EventStoreError, match="duplicate event id"):
+        EventStore.from_jsonl([first, second])
+
+
 def test_multiple_files_are_merged(tmp_path: Path) -> None:
     first = tmp_path / "one.jsonl"
     second = tmp_path / "two.jsonl"

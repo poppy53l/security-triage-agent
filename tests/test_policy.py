@@ -253,6 +253,11 @@ def test_verify_audit_missing_file(tmp_path: Path) -> None:
         verify_audit(tmp_path / "missing.jsonl")
 
 
+def test_verify_audit_unreadable_path(tmp_path: Path) -> None:
+    with pytest.raises(AuditError, match="could not be read"):
+        verify_audit(tmp_path)
+
+
 def test_audit_without_path_does_not_write() -> None:
     audit = AuditLog()
     audit.record("test", {"ok": True})

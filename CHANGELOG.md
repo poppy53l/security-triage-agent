@@ -6,6 +6,31 @@ The format follows Keep a Changelog, and this project uses semantic versioning.
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-09
+
+### Fixed
+
+- `password-spray` and `privileged-after-failures` now count only authentication
+  failures. Previously any failed event, including an authorization denial, could
+  satisfy the threshold and produce a finding whose summary claimed "failed
+  logins". This keeps login and permission failures separate for every rule.
+- Duplicate event ids across input files are rejected at load time. Findings cite
+  event ids as evidence, so a silent overwrite made that evidence ambiguous.
+- Timestamps without a timezone are rejected at load time. They previously loaded
+  and could fail later when compared with timezone-aware events.
+- `audit verify` reports an unreadable path (for example a directory) as an audit
+  error instead of raising an uncaught exception.
+- The CLI turns file write and read errors into a normal `error:` message and
+  exit code 2.
+
+### Changed
+
+- Configuration validation rejects a non-boolean `enabled`, non-integer or
+  non-positive rule parameters, and a non-integer correlation window. These
+  previously reached detection and failed with a traceback, or were silently
+  coerced.
+- Test suite is now 166 tests at 97% branch coverage.
+
 ## [0.4.0] - 2026-12-08
 
 ### Added

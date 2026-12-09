@@ -56,6 +56,13 @@ class EventStore:
                     raise EventStoreError(f"{path}:{line_number}: {exc}") from exc
         if not events:
             raise EventStoreError("no events loaded")
+        seen: set[str] = set()
+        for event in events:
+            if event.event_id in seen:
+                raise EventStoreError(
+                    f"duplicate event id: {event.event_id}; evidence would be ambiguous"
+                )
+            seen.add(event.event_id)
         return cls(events)
 
     def all(self) -> list[Event]:

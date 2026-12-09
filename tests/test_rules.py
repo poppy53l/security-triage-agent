@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
 from security_triage_agent.config import Config, ConfigError, RuleSettings, Suppression
+from security_triage_agent.models import Event
 from security_triage_agent.rules import (
     default_rules,
     detect,
@@ -128,6 +130,82 @@ def test_brute_force_ignores_denied_non_login_actions() -> None:
     assert {finding.actor for finding in findings} == {"bob"}
 
 
+def test_password_spray_ignores_authorization_denials() -> None:
+    start = datetime(2026, 12, 1, 2, 0, tzinfo=UTC)
+    events = [
+        Event(
+            event_id=f"evt-{index}",
+            timestamp=start + timedelta(minutes=index),
+            actor=f"user{index}",
+            action="s3:GetObject",
+            outcome="denied",
+            source_ip="198.51.100.99",
+        )
+        for index in range(5)
+    ]
+    assert detect_password_spray(EventStore(events)) == []
+
+
+def test_privileged_after_failures_ignores_authorization_denials() -> None:
+    start = datetime(2026, 12, 1, 2, 0, tzinfo=UTC)
+    events = [
+        Event("evt-1", start, "eve", "auth:login", "failure", "198.51.100.99"),
+        Event(
+            "evt-2",
+            start + timedelta(minutes=1),
+            "eve",
+            "auth:login",
+            "failure",
+            "198.51.100.99",
+        ),
+        Event(
+            "evt-3",
+            start + timedelta(minutes=2),
+            "eve",
+            "s3:GetObject",
+            "denied",
+            "198.51.100.99",
+        ),
+        Event(
+            "evt-4",
+            start + timedelta(minutes=3),
+            "eve",
+            "iam:CreateAccessKey",
+            "success",
+            "198.51.100.99",
+        ),
+    ]
+    assert detect_privileged_after_failures(EventStore(events), threshold=3) == []
+
+
+def test_privileged_after_failures_counts_three_login_failures() -> None:
+    start = datetime(2026, 12, 1, 2, 0, tzinfo=UTC)
+    events = [
+        Event(
+            f"evt-{index}",
+            start + timedelta(minutes=index),
+            "eve",
+            "auth:login",
+            "failure",
+            "198.51.100.99",
+        )
+        for index in range(1, 4)
+    ]
+    events.append(
+        Event(
+            "evt-4",
+            start + timedelta(minutes=4),
+            "eve",
+            "iam:CreateAccessKey",
+            "success",
+            "198.51.100.99",
+        )
+    )
+    findings = detect_privileged_after_failures(EventStore(events), threshold=3)
+    assert len(findings) == 1
+    assert findings[0].summary.endswith("after 3 failed logins.")
+
+
 def test_detect_returns_sorted_findings() -> None:
     findings = detect(store())
     assert len(findings) == 6
@@ -208,6 +286,18 @@ def test_validate_config_rejects_unknown_rule() -> None:
 def test_validate_config_rejects_unknown_parameter() -> None:
     config = Config(rules={"brute-force": RuleSettings(params={"nope": 1})})
     with pytest.raises(ConfigError, match="unknown parameter"):
+        validate_config(config)
+
+
+def test_validate_config_rejects_non_integer_parameter() -> None:
+    config = Config(rules={"brute-force": RuleSettings(params={"threshold": "5"})})
+    with pytest.raises(ConfigError, match="must be an integer"):
+        validate_config(config)
+
+
+def test_validate_config_rejects_non_positive_parameter() -> None:
+    config = Config(rules={"brute-force": RuleSettings(params={"minutes": 0})})
+    with pytest.raises(ConfigError, match="must be positive"):
         validate_config(config)
 
 

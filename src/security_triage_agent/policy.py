@@ -125,6 +125,8 @@ def verify_audit(path: str | Path, *, expected_head: str | None = None) -> Audit
         text = file_path.read_text(encoding="utf-8")
     except FileNotFoundError as exc:
         raise AuditError(f"audit file not found: {file_path}") from exc
+    except OSError as exc:
+        raise AuditError(f"audit file could not be read: {file_path}: {exc}") from exc
 
     prev_hash = GENESIS_HASH
     count = 0

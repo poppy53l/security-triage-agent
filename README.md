@@ -64,8 +64,10 @@ The sample corpus contains six findings that correlate into five incidents:
 5. grace: repeated denied reads against finance and backup objects from one source.
 
 It also contains benign noise that should not fire. Authentication failures and
-authorization failures are handled separately: the brute-force rule only counts
-login failures, so permission denials cannot create a fake login attack.
+authorization failures are handled separately: `brute-force` and `password-spray`
+count only login failures, `privileged-after-failures` counts only recent login
+failures, and `authorization-probing` covers denied non-login actions. Permission
+denials cannot create a fake login attack.
 
 ## Example
 
@@ -292,8 +294,9 @@ reason = "Scheduled nightly export"
 ```
 
 Configuration is validated. Unknown rules, unknown rule parameters, unknown
-suppression rules, invalid TOML, and non-positive windows produce an explicit error
-instead of being ignored.
+suppression rules, invalid TOML, wrong value types, and non-positive windows or
+rule parameters produce an explicit error instead of being ignored. `enabled`
+must be a boolean, and numeric rule parameters must be positive integers.
 
 ## Event format
 
@@ -315,7 +318,8 @@ One JSON object per line. A JSON Schema is included at
 
 Required fields: `event_id`, `timestamp`, `actor`, `action`, `outcome`,
 `source_ip`. `resource` and `user_agent` are optional. Timestamps must be ISO 8601
-with a timezone.
+with a timezone. Event ids must be unique across all input files, because findings
+cite them as evidence; a duplicate is rejected at load time.
 
 ## Output formats
 
@@ -400,7 +404,7 @@ triage-agent run data/sample_events.jsonl --audit-out audit/run.jsonl --head-out
 triage-agent audit verify audit/run.jsonl --head-file audit/run.head
 ```
 
-Quality baseline for v0.4.0: 156 tests, 97% branch coverage, CI on Python 3.11 and
+Quality baseline for v0.4.1: 166 tests, 97% branch coverage, CI on Python 3.11 and
 3.12. The sample corpus evaluates to precision 1.00 and recall 1.00.
 
 ## Security policy

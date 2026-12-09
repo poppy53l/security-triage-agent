@@ -128,6 +128,18 @@ def test_load_config_rule_parameter_must_be_scalar(tmp_path: Path) -> None:
         load_config(path)
 
 
+def test_load_config_rejects_non_boolean_enabled(tmp_path: Path) -> None:
+    path = write(tmp_path, '[rules.brute-force]\nenabled = "false"\n')
+    with pytest.raises(ConfigError, match="enabled must be a boolean"):
+        load_config(path)
+
+
+def test_load_config_window_must_be_integer(tmp_path: Path) -> None:
+    path = write(tmp_path, '[correlation]\nwindow_minutes = "30"\n')
+    with pytest.raises(ConfigError, match="must be an integer"):
+        load_config(path)
+
+
 def test_load_config_suppressions_must_be_array(tmp_path: Path) -> None:
     path = write(tmp_path, "suppressions = 3\n")
     with pytest.raises(ConfigError, match="array of tables"):

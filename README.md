@@ -49,7 +49,7 @@ This project makes that step explicit and auditable:
 | Rule | Severity | ATT&CK | Logic |
 |---|---|---|---|
 | `brute-force` | high | T1110.001 | five or more failed logins for one account from one source within ten minutes |
-| `privileged-after-failures` | critical | T1078 | a successful privileged action after three or more recent failures |
+| `privileged-after-failures` | critical | T1078 | a successful privileged action after three or more recent login failures |
 | `data-read-surge` | high | T1530 | ten or more successful reads by one actor within five minutes |
 | `password-spray` | high | T1110.003 | failed logins for five or more distinct accounts from one source within ten minutes |
 | `new-admin-source` | high | T1078 | a privileged action from an address not previously used for a successful login |

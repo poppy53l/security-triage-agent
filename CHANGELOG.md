@@ -6,6 +6,27 @@ The format follows Keep a Changelog, and this project uses semantic versioning.
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-09
+
+### Added
+
+- `data/holdout_events.jsonl`, a labelled corpus separate from the tuned demo:
+  a legitimate bulk export, two unrelated incidents four hours apart for the same
+  account and address, and a low-volume spray below the rule threshold.
+- `data/holdout_expected.json`, the outcomes recorded before running the rules.
+- `tests/test_holdout.py`, a regression test that pins the known holdout result.
+
+### Changed
+
+- README documents the expected versus actual holdout result: one false alarm,
+  one miss, and correct separation of the two same-account incidents.
+
+### Notes
+
+The holdout is not tuned. The unmodified rules score 4 true positives, 1 false
+positive, and 1 false negative (precision 0.80, recall 0.80). The tuned sample
+corpus remains at precision 1.00 and recall 1.00.
+
 ## [0.4.2] - 2026-12-09
 
 ### Fixed

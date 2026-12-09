@@ -149,6 +149,43 @@ per-rule:
   privileged-after-failures           1        1   1   0   0
 ```
 
+## Honest holdout check
+
+`data/sample_events.jsonl` is the tuned demo and stays the regression test. A
+second, labelled corpus in [`data/holdout_events.jsonl`](data/holdout_events.jsonl)
+was written to test the same rules on cases they were not tuned on. The expected
+outcomes in [`data/holdout_expected.json`](data/holdout_expected.json) were
+recorded before running the agent, and no rule was changed to make this set pass.
+
+It contains one legitimate bulk export, two unrelated incidents four hours apart
+for the same account and address (`h-0010`..`h-0015` and `h-0020`..`h-0024`), and
+a low-volume spray below the `password-spray` threshold.
+
+| Scenario | Expected | Actual | Result |
+|---|---|---|---|
+| Legitimate bulk export (`backup-service`, 12 reads in 5 minutes) | no finding | `data-read-surge` (high) | false alarm |
+| Low-volume spray (4 accounts) | `password-spray` | no finding | miss |
+| Same account and address, 4 hours apart | 2 separate incidents | 2 separate incidents | grouped correctly |
+
+On this holdout the unmodified rules score 4 true positives, 1 false positive,
+and 1 false negative: precision 0.80 and recall 0.80. The bulk export needs a
+suppression or a human decision, and the 4-account spray sits just under the
+threshold. These numbers come from synthetic data and say nothing about
+production performance. The `backup-service` suppression shown under
+[Configuration](#configuration) removes the false alarm; the low-volume miss
+remains.
+
+```bash
+triage-agent eval data/holdout_events.jsonl data/holdout_expected.json
+triage-agent run data/holdout_events.jsonl
+```
+
+`eval` exits 1 on this set: that is the documented result, not a broken test. The
+two incidents stay separate because the default correlation window is 120
+minutes. `INC-001` spans from the previous day because `new-admin-source` cites
+the older successful login that made the new address "new"; the detection is
+correct, but the window is wider than the activity.
+
 ## Investigating a selector
 
 A run report is organised by incident. An analyst often starts from the other
@@ -337,6 +374,8 @@ write a file instead of stdout.
 security-triage-agent/
 ├── data/
 │   ├── expected_findings.json
+│   ├── holdout_events.jsonl
+│   ├── holdout_expected.json
 │   └── sample_events.jsonl
 ├── docs/
 │   └── design.md
@@ -380,8 +419,9 @@ security-triage-agent/
   learning, entity graph, or cross-source correlation beyond actor and source IP.
 - Correlation merges only on actor plus source address within a time window. It does
   not infer shared infrastructure or lateral movement.
-- The sample data is synthetic and small. Precision and recall on it say nothing
-  about production performance.
+- The sample and holdout data are synthetic and small. Precision and recall on
+  them say nothing about production performance, and the holdout deliberately
+  keeps a known false alarm and a known miss.
 - The executor is simulated. There are no integrations with cloud, identity, or
   network controls.
 - The audit chain detects edits, insertions, and reordering. Truncation of the final
@@ -400,14 +440,16 @@ ruff check .
 ruff format --check .
 pytest --cov=security_triage_agent --cov-branch
 triage-agent eval data/sample_events.jsonl data/expected_findings.json
+triage-agent eval data/holdout_events.jsonl data/holdout_expected.json
 triage-agent investigate data/sample_events.jsonl --actor bob
 triage-agent run data/sample_events.jsonl --format html --output report.html
 triage-agent run data/sample_events.jsonl --audit-out audit/run.jsonl --head-out audit/run.head
 triage-agent audit verify audit/run.jsonl --head-file audit/run.head
 ```
 
-Quality baseline for v0.4.2: 172 tests, 97% branch coverage, CI on Python 3.11 and
-3.12. The sample corpus evaluates to precision 1.00 and recall 1.00.
+Quality baseline for v0.4.3: 175 tests, 97% branch coverage, CI on Python 3.11 and
+3.12. The tuned sample corpus evaluates to precision 1.00 and recall 1.00; the
+labelled holdout scores 0.80/0.80 by design.
 
 ## Security policy
 

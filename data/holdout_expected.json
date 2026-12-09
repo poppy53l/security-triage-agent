@@ -1,0 +1,27 @@
+[
+  {
+    "rule_id": "brute-force",
+    "actor": "frank",
+    "source_ip": "203.0.113.77"
+  },
+  {
+    "rule_id": "privileged-after-failures",
+    "actor": "frank",
+    "source_ip": "203.0.113.77"
+  },
+  {
+    "rule_id": "new-admin-source",
+    "actor": "frank",
+    "source_ip": "203.0.113.77"
+  },
+  {
+    "rule_id": "authorization-probing",
+    "actor": "frank",
+    "source_ip": "203.0.113.77"
+  },
+  {
+    "rule_id": "password-spray",
+    "actor": "multiple",
+    "source_ip": "198.51.100.91"
+  }
+]

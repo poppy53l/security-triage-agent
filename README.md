@@ -7,6 +7,8 @@ activity logs, correlates related findings into incidents, cites the events behi
 each claim, and proposes response actions. Nothing executes without explicit
 approval, and the executor is simulated.
 
+> **What the evaluation showed:** On a separate set of 28 synthetic log events, the unchanged rules got four findings right, flagged a legitimate bulk export, and missed a suspicious login pattern (80% precision and 80% recall). The tool also correctly kept two unrelated incidents involving the same account and IP separate. This is a small synthetic test, not a measure of real-world performance.
+
 The goal is a small, honest incident-triage loop:
 
 ```text
